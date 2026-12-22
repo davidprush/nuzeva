@@ -56,7 +56,11 @@ extension Engine {
         let ix = index, m = searchModel, w = worker, open = unlocked
         var v: [Float]?
         if let m, find.vectorCount > 0 { if find.vectorModel != m.id { find.loadVectors(model: m.id) }; v = try? await w.embed(m, [q]).first }
-        let vec = v; return await Task.detached { find.blend(q, vector: vec, index: ix, limit: limit).filter { open || ix.notes[$0.path]?.privacy != .secret } }.value
+        let vec = v, l = await Task.detached { find.blend(q, vector: vec, index: ix, limit: limit).filter { open || ix.notes[$0.path]?.privacy != .secret } }.value
+        guard open else { return l }
+        // Secret notes are never written to the search index. While unlocked they are matched here, in memory.
+        let t = SearchIndex.terms(q); guard !t.isEmpty else { return l }
+        return ix.notes.values.filter { n in n.privacy == .secret && t.allSatisfy { "\(n.title) \(n.body)".lowercased().contains($0) } }.map { SearchHit(path: $0.path, title: $0.title, snippet: $0.excerpt, score: 1, byMeaning: false) } + l
     }
 
     // MARK: Ask

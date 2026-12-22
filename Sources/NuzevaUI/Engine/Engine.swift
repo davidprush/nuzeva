@@ -95,7 +95,7 @@ public struct WorldCache: Codable, Sendable {
         try paths.ensure(); try await use(try DataStore(paths: paths, device: macName), port: port, browse: browse, loops: loops)
     }
     public func use(_ s: DataStore, port: UInt16 = Nuzeva.port, browse: Bool = true, loops: Bool = true) async throws {
-        stop(); store = s; storeState = s.state
+        stop(); openedAt = Date(); store = s; storeState = s.state
         search = try? SearchIndex(paths.file("search.sqlite")); openWiki()
         world = SafeFile.load(WorldCache.self, from: paths.file("cache/world.json")) ?? WorldCache()
         s.desk.onChange = { [weak self] k in Task { @MainActor in self?.loadDesk(k) } }
@@ -116,6 +116,7 @@ public struct WorldCache: Codable, Sendable {
         let f = l.fleet.fleet; if f != fleet { fleet = f }; if l.nearby != nearby { nearby = l.nearby }; if l.status != sync { sync = l.status }; if l.events != linkEvents { linkEvents = l.events }
         let c = l.pairing.current(); if c != pairCode { pairCode = c }
     }
+    private(set) var openedAt = Date()
     private var lastTick: [String: Date] = [:]
     private func every(_ k: String, _ s: Double, _ now: Date) -> Bool { if let l = lastTick[k], now.timeIntervalSince(l) < s { return false }; lastTick[k] = now; return true }
     func tick(now: Date = Date()) async {

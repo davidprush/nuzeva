@@ -76,7 +76,7 @@ public struct Note: Sendable, Identifiable, Equatable {
         let f = FrontMatter(text)
         self.path = path; self.sha = sha
         let stem = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
-        title = f.string("title") ?? stem
+        let named = f.string("title"), broken = named.map { $0.hasPrefix("[") && !$0.contains("]") } ?? false; title = broken ? stem : named ?? stem
         aliases = f.list("aliases") + (title == stem ? [] : [stem])
         body = f.body
         let plain = Markdown.withoutCode(f.body)
@@ -99,7 +99,7 @@ public struct Note: Sendable, Identifiable, Equatable {
         excerpt = Markdown.plain(f.body.components(separatedBy: "\n").filter { !$0.hasPrefix("#") && !$0.trimmed.isEmpty }.prefix(6).joined(separator: " ")).clipped(180)
         noteID = f.string("id"); url = f.string("url")
         isTranscript = f.string("video_id") != nil || tags.contains("transcript")
-        needsLook = f.unreadable
+        needsLook = f.unreadable || broken
         if let la = f.string("lat").flatMap(Double.init), let lo = f.string("lon").flatMap(Double.init) ?? f.string("lng").flatMap(Double.init), abs(la) <= 90, abs(lo) <= 180 { place = (la, lo) }
         else {
             let loc = f.list("location").compactMap(Double.init)

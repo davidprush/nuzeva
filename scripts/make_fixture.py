@@ -29,7 +29,7 @@ for g, l in T.items():
         links.discard(t); p = random.sample(S, 4)
         note(F[g], t, "# %s\n\n%s %s\n\n## Notes\n\n%s See %s.\n\n- %s\n- Compare with last year\n\n## Next\n\n- [ ] Review %s\n- [x] Collect sources\n" % (t, p[0], p[1], p[2], " and ".join("[[%s]]" % x for x in sorted(links)), p[3], t.lower()), [tag] + (["review"] if i % 3 == 0 else []))
         for k in range(1 if i % 2 else 2):
-            note("40 Archive" if k else F[g], "%s, detail %d" % (t, k + 1), "# %s, detail %d\n\n%s\n\nPart of [[%s]].%s\n" % (t, k + 1, " ".join(random.sample(S, 3)), t, " Still to write: [[%s glossary]]." % g if i % 4 == 0 else ""), [tag])
+            note("40 Archives" if k else F[g], "%s, detail %d" % (t, k + 1), "# %s, detail %d\n\n%s\n\nPart of [[%s]].%s\n" % (t, k + 1, " ".join(random.sample(S, 3)), t, " Still to write: [[%s glossary]]." % g if i % 4 == 0 else ""), [tag])
 for d in range(0, 14): put("Daily/%s.md" % day(-d), "---\ntitle: \"%s\"\ntags: [\"daily\"]\nprivacy: local\n---\n\n## Focus\n\n%s\n\n## Tasks\n\n- [%s] Water the seedlings\n- [ ] Read ten pages of [[%s]]\n\n## Log\n\n- 08:10 %s\n" % (day(-d), random.choice(S), "x" if d else " ", random.choice(T["Reading"]), random.choice(S)))
 for i in range(3): note("00 Inbox", "Captured idea %d" % (i + 1), random.choice(S) + " #inbox")
 note("20 Areas", "Medical list", "Private words that must stay hidden.", ["health"], "secret"); note("00 Inbox", "Odd header", "x")

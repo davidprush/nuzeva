@@ -9,8 +9,10 @@ import NuzevaLibrary
 
 extension Engine {
     /// Rules run on the Primary only, so nothing fires twice.
-    func runDue(now: Date) async { for a in automations where a.isDue(now: now) { await run(a, now: now) } }
+    func runDue(now: Date) async { for a in automations where a.isDue(now: now) && (a.action != .writeBrief || worldIsIn(now)) { await run(a, now: now) } }
 
+    /// The first brief after a start waits for news and hazards, up to a minute.
+    private func worldIsIn(_ now: Date) -> Bool { (world.storiesAt != nil && world.hazardsAt != nil) || now.timeIntervalSince(openedAt) > 60 }
     public func run(_ rule: Automation, now: Date = Date()) async {
         guard setRules(rule.id, true) else { return }; defer { _ = setRules(rule.id, false) }
         var a = rule; a.lastRun = now

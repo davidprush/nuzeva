@@ -31,12 +31,12 @@ struct SetupView: View {
     }.background(C.window).onAppear { if relink { way = "join" }; finder.start(e.paths) }.onDisappear { finder.stop() } }
 
     var start: some View { VStack(alignment: .leading, spacing: 12) { Text("How do you want to begin?").font(.ui(16, .semibold)).foregroundStyle(C.text)
-        ViewThatFits(in: .horizontal) { HStack(alignment: .top, spacing: 10) { choices }.frame(minWidth: 780); VStack(spacing: 10) { choices } } } }
+        HStack(alignment: .top, spacing: 10) { choices }.fixedSize(horizontal: false, vertical: true) } }
     @ViewBuilder var choices: some View {
         choice("fresh", "Start fresh", "Creates an empty vault with a few starter notes, and the starter feeds and topics.", "This Mac becomes the Primary")
         choice("adopt", "Adopt my data", "Uses your SecondBrain vault, transcripts and Wikipedia file where they are, and copies in your NuzeHub desk.", "This Mac becomes the Primary")
         choice("join", "Join a Primary", "Links to a Mac that already runs Nuzeva, with its 6-digit code. This Mac keeps its own full copy.", "This Mac becomes a client") }
-    func choice(_ id: String, _ t: String, _ x: String, _ r: String) -> some View { Button { way = id } label: { VStack(alignment: .leading, spacing: 8) { HStack { Image(systemName: way == id ? "largecircle.fill.circle" : "circle").foregroundStyle(way == id ? C.blue : C.faint); Text(t).font(.ui(14, .semibold)).foregroundStyle(C.text) }; Text(x).font(.ui(12.5)).foregroundStyle(C.sub).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true); Text(r.uppercased()).font(.mono(9.5)).foregroundStyle(C.cyan) }.padding(14).frame(maxWidth: .infinity, minHeight: 130, alignment: .topLeading).background(way == id ? C.selected : C.panel).overlay(Rectangle().strokeBorder(way == id ? C.corner : C.border)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityAddTraits(way == id ? .isSelected : []) }
+    func choice(_ id: String, _ t: String, _ x: String, _ r: String) -> some View { Button { way = id } label: { VStack(alignment: .leading, spacing: 8) { HStack { Image(systemName: way == id ? "largecircle.fill.circle" : "circle").foregroundStyle(way == id ? C.blue : C.faint); Text(t).font(.ui(14, .semibold)).foregroundStyle(C.text) }; Text(x).font(.ui(12.5)).foregroundStyle(C.sub).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true); Text(r.uppercased()).font(.mono(9.5)).foregroundStyle(C.cyan) }.padding(14).frame(maxWidth: .infinity, minHeight: 130, maxHeight: .infinity, alignment: .topLeading).background(way == id ? C.selected : C.panel).overlay(Rectangle().strokeBorder(way == id ? C.corner : C.border)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityAddTraits(way == id ? .isSelected : []) }
 
     @ViewBuilder var where_: some View {
         if way == "adopt" { adopt }

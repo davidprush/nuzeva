@@ -23,10 +23,18 @@ public struct WorldShapes: Sendable {
     public init(_ data: Data) {
         struct Raw: Decodable { let id: String, name: String, polys: [[[Double]]] }
         countries = ((try? JSONDecoder().decode([Raw].self, from: data)) ?? []).map { c in
-            let p = c.polys.map { $0.map { r in stride(from: 0, to: r.count - 1, by: 2).map { LatLon(r[$0 + 1], r[$0]) } } }
+            let p = c.polys.map { $0.map { r in stride(from: 0, to: r.count - 1, by: 2).map { LatLon(r[$0 + 1], r[$0]) } } }.flatMap(Self.unwrap)
             let all = p.flatMap { $0 }.flatMap { $0 }, la = all.map(\.lat), lo = all.map(\.lon)
             return CountryShape(id: c.id, name: c.name, polygons: p, box: (la.min() ?? 0, lo.min() ?? 0, la.max() ?? 0, lo.max() ?? 0))
         }
+    }
+    /// A shape that crosses the 180th meridian is drawn twice, once at each edge of the map, instead of as a stripe across it.
+    static func unwrap(_ poly: [[LatLon]]) -> [[[LatLon]]] {
+        guard let outer = poly.first, zip(outer, outer.dropFirst()).contains(where: { abs($0.lon - $1.lon) > 180 }) else { return [poly] }
+        func roll(_ r: [LatLon]) -> [LatLon] { var off = 0.0, last = r.first?.lon ?? 0; return r.map { p in if p.lon - last > 180 { off -= 360 } else if last - p.lon > 180 { off += 360 }; last = p.lon; return LatLon(p.lat, p.lon + off) } }
+        let r = poly.map(roll); guard let a = r[0].first, let b = r[0].last, abs(a.lon - b.lon) < 180 else { return [poly] }
+        let low = r[0].map(\.lon).min() ?? 0, shift = low < -180 ? 360.0 : -360.0
+        return [r, r.map { $0.map { LatLon($0.lat, $0.lon + shift) } }]
     }
     public func country(at p: LatLon) -> CountryShape? { countries.first { $0.contains(p) } }
 }

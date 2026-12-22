@@ -11,6 +11,7 @@ struct SystemsTab: View {
     @EnvironmentObject var e: Engine
     @EnvironmentObject var nav: Nav
     @State private var target = ""
+    @State private var numbers = false
     @State private var ssh = ""
     @State private var serve = true
     @State private var login = false
@@ -44,7 +45,7 @@ struct SystemsTab: View {
     }.padding(10).background(C.tile).overlay(Rectangle().strokeBorder(primary ? C.corner.opacity(0.7) : C.border)) }
     var codePanel: some View { Panel("Link a Mac", "6-digit code") { VStack(alignment: .leading, spacing: 9) {
         if let c = e.pairCode { HStack(alignment: .firstTextBaseline, spacing: 12) { Text("\(c.digits.prefix(3)) \(c.digits.suffix(3))").font(.mono(34, .bold)).foregroundStyle(C.cyan).textSelection(.enabled).accessibilityLabel("Pairing code \(c.digits)"); if let x = c.expires { TimelineView(.periodic(from: .now, by: 1)) { t in Text("\(max(0, Int(x.timeIntervalSince(t.date)))) s").font(.mono(12)).foregroundStyle(C.faint) } } }; HStack { Btn("New code") { e.showCode() }; Btn("Hide") { e.hideCode() } } } else { Btn("Show a code", .main, small: false) { e.showCode() }; Small("Shown for two minutes. It works once, and a wrong try uses it up.") }
-        Rule(); row("Port", e.link.map { String($0.port) } ?? ""); row("Names", Interfaces.reachableNames().prefix(4).joined(separator: "\n")); row("Fingerprint", e.link.map { NodeIdentity.pretty($0.me.fingerprint) } ?? ""); let k = Array(Set(Interfaces.addresses().map(\.kind))).sorted(); row("Links here", k.map(\.rawValue).joined(separator: ", "))
+        Rule(); row("Port", e.link.map { String($0.port) } ?? ""); row("Names", (numbers ? Interfaces.reachableNames().prefix(6).map { $0 } : [Interfaces.hostName()]).joined(separator: "\n")); Btn(numbers ? "Hide addresses" : "Show addresses") { numbers.toggle() }; row("Fingerprint", e.link.map { NodeIdentity.pretty($0.me.fingerprint) } ?? ""); let k = Array(Set(Interfaces.addresses().map(\.kind))).sorted(); row("Links here", k.map(\.rawValue).joined(separator: ", "))
         if (e.fleet?.devices.count ?? 1) == 1 { Rule(); Btn("Link this Mac to a Primary instead") { nav.setupAgain = true } }
     } } }
     var clientPanel: some View { Panel("This Mac is a client") { VStack(alignment: .leading, spacing: 9) { row("Primary", e.fleet?.primary?.info.name ?? ""); row("Link", e.sync.connected ? e.sync.link?.rawValue ?? "" : "away"); row("Last sync", Clock.ago(e.sync.lastSync)); row("Pinned", NodeIdentity.pretty(e.fleet?.primary?.fingerprint ?? "")); if let x = e.sync.error { Small(x, C.amber) }; Small("New Macs are linked on the Primary.") } } }

@@ -6,6 +6,7 @@ import NuzevaStore
 public struct SearchHit: Sendable, Identifiable, Equatable, Codable {
     public var id: String { path }
     public var path: String, title: String, snippet: String, score: Double, byMeaning: Bool
+    public init(path: String, title: String, snippet: String, score: Double, byMeaning: Bool) { self.path = path; self.title = title; self.snippet = snippet; self.score = score; self.byMeaning = byMeaning }
 }
 
 /// Word search plus saved meaning vectors. Lives on this Mac only and can be rebuilt at any time. Secret notes never enter it.

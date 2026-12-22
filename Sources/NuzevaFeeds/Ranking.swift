@@ -88,7 +88,7 @@ public enum BriefBuilder {
         let hour = Calendar.current.component(.hour, from: now)
         var s = (hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening") + (name.isEmpty ? "." : ", \(name).")
         if let t = top.first { s += " The top story is \u{201C}\(t.story.title)\u{201D} from \(t.story.source)." }
-        s += hazards.isEmpty ? " No major natural hazards are listed." : " \(hazards.count) natural hazard\(hazards.count == 1 ? " is" : "s are") worth a look, led by \(hazards[0])."
+        s += hazards.isEmpty ? " No major natural hazards are listed right now." : " \(hazards.count) natural hazard\(hazards.count == 1 ? " is" : "s are") worth a look, led by \(hazards[0])."
         if !tasks.isEmpty { s += " You have \(tasks.count) open task\(tasks.count == 1 ? "" : "s")." }
         return Brief(at: now, text: s, origin: "app", sections: [.init(title: "Top stories", items: top.prefix(5).map { "\($0.story.title) (\($0.story.source))" }), .init(title: "Natural hazards", items: hazards), .init(title: "Watchlist", items: quotes), .init(title: "Still open tasks", items: tasks), .init(title: "From your notes", items: notes)])
     }
