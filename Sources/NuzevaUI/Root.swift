@@ -72,9 +72,11 @@ struct CaptureBox: View { @EnvironmentObject var e: Engine; let close: () -> Voi
 /// Owns the engine for the window app.
 @MainActor final class AppHost: ObservableObject {
     static let shared = AppHost(); let paths = AppPaths(); lazy var engine = Engine(paths: paths); let nav = Nav(); lazy var lock = NodeLock(paths); @Published var blocked: String?; var hot: HotKey?, box: NSPanel?
+    nonisolated static var port: UInt16 { ProcessInfo.processInfo.environment["NUZEVA_PORT"].flatMap(UInt16.init) ?? Nuzeva.port }
+    func notePort() { lock.note("app", port: engine.link?.port ?? 0) }
     func boot() { blocked = nil; guard lock.take("app") else { let o = NodeLock.owner(paths); blocked = o?.kind == "headless" ? "A headless Primary is running for this user (process \(o!.pid)). It and the window share the same data, so only one can run at a time." : "Another copy of Nuzeva is open for this user."; engine.objectWillChange.send(); return }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { AppHost.shared.engine.stop(); AppHost.shared.lock.free() } }
-        if engine.hasStore { Task { do { try await engine.open(port: ProcessInfo.processInfo.environment["NUZEVA_PORT"].flatMap(UInt16.init) ?? Nuzeva.port); lock.note("app", port: engine.link?.port ?? 0) } catch { engine.say(error.localizedDescription, bad: true); blocked = error.localizedDescription } } }
+        if engine.hasStore { Task { do { try await engine.open(port: Self.port); notePort() } catch { engine.say(error.localizedDescription, bad: true); blocked = error.localizedDescription } } }
         if engine.local.hotkey { hot = HotKey { AppHost.shared.quick() } } }
     func stopHeadless() { LoginAgent.remove(); if let o = NodeLock.owner(paths), o.kind == "headless", o.pid > 0 { kill(o.pid, SIGTERM) }; Task { for _ in 0..<50 where NodeLock.owner(paths) != nil { try? await Task.sleep(nanoseconds: 100_000_000) }; boot() } }
     /// The small capture window that opens over any app.

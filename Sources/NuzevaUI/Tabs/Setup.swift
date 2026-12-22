@@ -74,11 +74,11 @@ struct SetupView: View {
         busy = w == "adopt" ? "Taking a snapshot and adopting" : w == "join" ? "Linking" : "Creating"
         Task { do {
             if w == "join" {
-                if !e.ready { let st = try await Task.detached { try DataStore.create(paths: paths, dataFolder: d, adoptVault: vault, device: name, starter: false) }.value; finder.stop(); try await e.use(st) ; if pickMac != nil { for _ in 0..<40 where !e.nearby.contains(where: { $0.id == pickMac }) { try? await Task.sleep(nanoseconds: 150_000_000); e.pullLink() } } }
+                if !e.ready { let st = try await Task.detached { try DataStore.create(paths: paths, dataFolder: d, adoptVault: vault, device: name, starter: false) }.value; finder.stop(); try await e.use(st, port: AppHost.port) ; if pickMac != nil { for _ in 0..<40 where !e.nearby.contains(where: { $0.id == pickMac }) { try? await Task.sleep(nanoseconds: 150_000_000); e.pullLink() } } }
                 try await e.join(e.nearby.first { $0.id == pickMac }, address: address.trimmed, port: UInt16(port) ?? Nuzeva.port, code: code)
-            } else if w == "adopt" { let st = try await Task.detached { try Adopter.adopt(s, paths: paths, dataFolder: d, device: name, expecting: r).0 }.value; try await e.use(st) }
-            else { let st = try await Task.detached { try DataStore.create(paths: paths, dataFolder: d, device: name) }.value; try await e.use(st) }
-            busy = ""; if relink { done() } else { step = 3 }
+            } else if w == "adopt" { let st = try await Task.detached { try Adopter.adopt(s, paths: paths, dataFolder: d, device: name, expecting: r).0 }.value; try await e.use(st, port: AppHost.port) }
+            else { let st = try await Task.detached { try DataStore.create(paths: paths, dataFolder: d, device: name) }.value; try await e.use(st, port: AppHost.port) }
+            AppHost.shared.notePort(); busy = ""; if relink { done() } else { step = 3 }
         } catch { busy = ""; code = ""; self.error = error.localizedDescription } } }
 }
 /// Lists nearby Primaries before this Mac has any data.
