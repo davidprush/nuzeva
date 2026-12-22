@@ -87,7 +87,8 @@ struct SettingsTab: View {
                     HStack { Small("\(e.search?.vectorCount ?? 0) of \(e.visibleNotes.count) notes indexed by meaning", C.sub); Spacer(); Btn(e.modelBusy == "Indexing" ? "Indexing" : "Index", .purple) { e.attempt("The meaning index is ready.") { _ = try await e.buildMeaning() } }.disabled(e.searchModel == nil || !e.modelBusy.isEmpty) }; Check("Use models only when I ask", $e.local.modelsOnRequestOnly); Rule(); Label2("Download from Hugging Face")
                     ForEach(ModelCatalog.suggested, id: \.id) { m in let have = e.models.contains { $0.id == m.id }; HStack { VStack(alignment: .leading, spacing: 1) { Text(m.id.split(separator: "/").last.map(String.init) ?? m.id).font(.ui(11.5)).foregroundStyle(C.text).lineLimit(1); Text(m.note).font(.mono(9.5)).foregroundStyle(C.faint).lineLimit(1) }; Spacer(); if let p = e.downloading[m.id] { Text("\(Int(p * 100))%").font(.mono(11)).foregroundStyle(C.cyan) } else if have { Pill("Here", C.green) } else { Btn("Download") { get(m.id) } } } }
                     HStack { Field("Other model: owner/name", $custom, mono: true); Btn("Download") { get(custom.trimmed) }.disabled(custom.trimmed.range(of: #"^[\w.-]+/[\w.-]+$"#, options: .regularExpression) == nil) } } } } },
-                Stack.part(240, 0.6) { Panel("Appearance") { VStack(alignment: .leading, spacing: 10) { HStack { Label2("Look").frame(width: 70, alignment: .leading); Seg(items: [("slate", "Slate"), ("huddy", "HUDdy")], pick: $e.local.theme) }; HStack { Label2("Text").frame(width: 70, alignment: .leading); Seg(items: [(0.9, "Small"), (1.0, "Normal"), (1.15, "Large"), (1.3, "Largest")], pick: $e.local.textScale) }; HStack { Label2("Name").frame(width: 70, alignment: .leading); Field("For the greeting", Binding(get: { e.prefs.displayName }, set: { n in e.setPrefs { $0.displayName = n } })) }; Check("Capture from anywhere with \u{2325}Space", $e.local.hotkey); Rule(); Small("Nuzeva \(Nuzeva.version). Map data: Natural Earth. Earth images: NASA. Hazards: USGS, EMSC, GFZ, Smithsonian, NASA, GDACS, NOAA.") } } }]) }
+                Stack.part(240, 0.6) { Panel("Appearance") { VStack(alignment: .leading, spacing: 10) { HStack { Label2("Look").frame(width: 70, alignment: .leading); Seg(items: [("slate", "Slate"), ("huddy", "HUDdy")], pick: $e.local.theme) }; HStack { Label2("Text").frame(width: 70, alignment: .leading); Seg(items: [(0.9, "Small"), (1.0, "Normal"), (1.15, "Large"), (1.3, "Largest")], pick: $e.local.textScale) }; HStack { Label2("Name").frame(width: 70, alignment: .leading); Field("For the greeting", Binding(get: { e.prefs.displayName }, set: { n in e.setPrefs { $0.displayName = n } })) }; Check("Capture from anywhere with \u{2325}Space", $e.local.hotkey); Rule(); Small("Nuzeva \(Nuzeva.version). Map data: Natural Earth. Earth images: NASA. Hazards: USGS, EMSC, GFZ, Smithsonian, NASA, GDACS, NOAA.") } } },
+                Stack.part(250, 0.6) { AcknowledgementsPanel() }]) }
         ]).onAppear { git = Adopter.gitSyncAgents(); e.refreshSnapshots() }.confirmationDialog("Put this snapshot back?", isPresented: Binding(get: { back != nil }, set: { if !$0 { back = nil } })) { Button("Restore") { if let b = back { e.attempt { let n = try await e.restore(b); e.say("\(n) items were put back.") } } } } message: { Text("A snapshot of the current state is taken first. Notes made since then stay.") }
     }
     func path(_ a: String, _ b: String) -> some View { HStack(alignment: .firstTextBaseline) { Label2(a).frame(width: 56, alignment: .leading); Text((b as NSString).abbreviatingWithTildeInPath).font(.mono(11)).foregroundStyle(C.text).textSelection(.enabled).lineLimit(2).truncationMode(.middle) } }
@@ -96,4 +97,55 @@ struct SettingsTab: View {
     func get(_ id: String) { e.attempt("\(id) is ready.") { try await e.download(id) } }
     func addFeed() { let u = fURL.trimmed; guard let x = URL(string: u), x.scheme?.hasPrefix("http") == true else { e.say("Paste the full feed link.", bad: true); return }; e.put(FeedSource(name: fName.trimmed.isEmpty ? x.host ?? u : fName.trimmed, url: u)); fName = ""; fURL = ""; Task { await e.refreshNews() } }
     func move() { guard let s = e.store, let u = pickFolder("Put the Nuzeva folder here") else { return }; moving = 0; Task.detached { do { try s.move(to: u) { p in Task { @MainActor in moving = p } }; await MainActor.run { moving = nil; e.reindex(); e.say("Moved and checked. The old folder is still where it was.") } } catch { await MainActor.run { moving = nil; e.say(error.localizedDescription, bad: true) } } } }
+}
+
+
+/// Where the bundled yt-dlp notices live: inside the app, or in the repo's Vendor folder when run from a build folder.
+enum Licenses {
+    static var folder: URL? {
+        var roots: [URL] = []
+        if let r = Bundle.main.resourceURL { roots.append(r) }
+        if let x = Bundle.main.executableURL?.resolvingSymlinksInPath() { var d = x.deletingLastPathComponent(); for _ in 0..<5 { roots.append(d.appendingPathComponent("Contents/Resources")); roots.append(d.appendingPathComponent("Vendor")); d = d.deletingLastPathComponent() } }
+        for r in roots { for rel in ["Licenses/yt-dlp", "licenses"] { let u = r.appendingPathComponent(rel); if FileManager.default.fileExists(atPath: u.appendingPathComponent("GPL-3.0.txt").path) { return u } } }
+        return nil
+    }
+    static let files: [(String, String)] = [
+        ("GPL-3.0.txt", "GNU General Public License version 3"),
+        ("yt-dlp-LICENSE-Unlicense.txt", "yt-dlp's own license (Unlicense)"),
+        ("yt-dlp-THIRD_PARTY_LICENSES.txt", "Licenses of components bundled in yt-dlp"),
+        ("SOURCE-OFFER.txt", "Corresponding source and written offer"),
+        ("source/yt-dlp-2026.12.12.tar.gz", "yt-dlp 2026.12.12 source"),
+        ("source/Python-3.15.2.tar.xz", "CPython 3.15.2 source"),
+        ("source/pyinstaller-6.22.3.tar.gz", "PyInstaller 6.22.3 source"),
+        ("source/mutagen-1.48.1.tar.gz", "mutagen 1.48.1 source")]
+}
+
+/// Settings: names the bundled yt-dlp, its license, and where the notices and source are.
+struct AcknowledgementsPanel: View {
+    @State private var show = ProcessInfo.processInfo.environment["NUZEVA_LICENSES"] == "1"
+    var body: some View { Panel("Acknowledgements", "bundled software") { VStack(alignment: .leading, spacing: 7) {
+        Text("yt-dlp 2026.12.12").font(.ui(12.5, .semibold)).foregroundStyle(C.text)
+        Small("Nuzeva includes the official standalone macOS yt-dlp to fetch YouTube transcripts. yt-dlp's own code is released under the Unlicense. The standalone executable is built with PyInstaller and includes GPLv3+ code, so the executable as a whole is licensed under the GNU General Public License version 3 or later.", C.sub)
+        Small("Nuzeva runs yt-dlp as a separate helper program.", C.faint)
+        HStack { Btn("Licenses and source\u{2026}") { show = true }; if let f = Licenses.folder { Btn("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([f]) } } }
+        if Licenses.folder == nil { Small("The license folder was not found in this copy of Nuzeva.", C.amber) }
+        Spacer(minLength: 0) } }
+        .sheet(isPresented: $show) { LicensesSheet { show = false } }
+    }
+}
+
+struct LicensesSheet: View {
+    let close: () -> Void
+    @State private var pick = "GPL-3.0.txt"
+    var body: some View { VStack(alignment: .leading, spacing: 8) {
+        HStack { Text("Licenses and source").font(.ui(15, .semibold)).foregroundStyle(C.text); Spacer(); Btn("Close") { close() }.keyboardShortcut(.cancelAction) }
+        Small("yt-dlp 2026.12.12 standalone macOS executable: GNU GPL version 3 or later. yt-dlp's own source code: Unlicense.", C.sub)
+        if let f = Licenses.folder {
+            Text((f.path as NSString).abbreviatingWithTildeInPath).font(.mono(10.5)).foregroundStyle(C.cyan).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            ForEach(Licenses.files, id: \.0) { n, d in HStack(spacing: 8) { Image(systemName: FileManager.default.fileExists(atPath: f.appendingPathComponent(n).path) ? "checkmark.circle" : "xmark.circle").foregroundStyle(FileManager.default.fileExists(atPath: f.appendingPathComponent(n).path) ? C.green : C.red).font(.ui(11)); Text(n).font(.mono(10.5)).foregroundStyle(C.text); Text(d).font(.ui(11)).foregroundStyle(C.faint).lineLimit(1); Spacer(minLength: 0) } }
+            HStack { ForEach(["GPL-3.0.txt", "yt-dlp-LICENSE-Unlicense.txt", "SOURCE-OFFER.txt", "yt-dlp-THIRD_PARTY_LICENSES.txt"], id: \.self) { n in Btn(n.replacingOccurrences(of: ".txt", with: ""), pick == n ? .main : .plain) { pick = n } } }
+            ScrollView { Text(Self.read(f.appendingPathComponent(pick))).font(.mono(10)).foregroundStyle(C.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(6) }.background(C.tile).overlay(Rectangle().strokeBorder(C.border))
+        } else { Small("The license folder was not found in this copy of Nuzeva.", C.amber); Spacer() }
+    }.padding(14).frame(minWidth: 560, idealWidth: 720, minHeight: 420, idealHeight: 600).background(C.panel) }
+    static func read(_ u: URL) -> String { guard let d = try? Data(contentsOf: u) else { return "Could not read \(u.lastPathComponent)." }; let s = String(decoding: d, as: UTF8.self); return s.count > 60000 ? String(s.prefix(60000)) + "\n\u{2026} (open the file to read the rest)" : s }
 }

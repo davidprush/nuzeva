@@ -1,0 +1,40 @@
+SOURCE CODE FOR THE BUNDLED yt-dlp EXECUTABLE
+=============================================
+
+Nuzeva.app includes the official standalone macOS yt-dlp executable, version 2026.12.12,
+at Nuzeva.app/Contents/Helpers/yt-dlp.
+SHA-256: 1f5896e8d8f6a29c97ce1b9831923284cbe852d086a52b9d7286065e5bbed619
+
+yt-dlp's own code is under the Unlicense, but this standalone executable is built with
+PyInstaller and includes GPLv3+ code, so the combined executable is licensed under the
+GNU General Public License, version 3 or later. The license text is in GPL-3.0.txt in this
+folder. yt-dlp's Unlicense is in yt-dlp-LICENSE-Unlicense.txt. The licenses of the bundled
+third-party components are in yt-dlp-THIRD_PARTY_LICENSES.txt.
+
+The source archives in the "source" folder next to this file are distributed with the
+executable, on the same disk image:
+
+  source/yt-dlp-2026.12.12.tar.gz     yt-dlp 2026.12.12 source release, including the build
+                                      scripts bundle/pyinstaller.py and the pinned
+                                      requirement lists under bundle/requirements/
+  source/Python-3.15.2.tar.xz         CPython 3.15.2 (the executable reports Python 3.15.2)
+  source/pyinstaller-6.22.3.tar.gz    PyInstaller 6.22.3, including the bootloader source
+                                      (pinned in yt-dlp's bundle/requirements/pyinstaller.txt)
+  source/mutagen-1.48.1.tar.gz        mutagen 1.48.1 (GPL-2.0-or-later)
+
+The executable also bundles other third-party components listed in
+yt-dlp-THIRD_PARTY_LICENSES.txt, such as OpenSSL, SQLite, zlib, libffi, curl, curl_cffi,
+requests, certifi, brotli, websockets and others. Their source is available from the
+upstream projects named in that file. yt-dlp's own notice says: "Source code for bundled
+third-party components is available from the original projects."
+
+Written offer: for three years from the date you received this copy, the distributor of this
+copy of Nuzeva will give you, for no more than the cost of physically doing so, a complete
+machine-readable copy of the corresponding source for the bundled yt-dlp executable, on a
+medium customarily used for software interchange. Ask the person who gave you Nuzeva.
+
+Upstream sources:
+  https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12
+  https://www.python.org/downloads/release/python-3152/
+  https://github.com/pyinstaller/pyinstaller/releases/tag/v6.22.3
+  https://github.com/quodlibet/mutagen

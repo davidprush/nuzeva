@@ -67,7 +67,7 @@ struct YTTTab: View {
             Col("Reader", min: 380, weight: 1.5, main: true) { YTTReader(pair: all.first { $0.0.path == picked }, line: jumpLine) }
         ])
     }
-    func railRow(_ r: YTTRailEntry) -> some View { Line(title: r.label + (r.paused ? " \u{00B7} paused" : ""), trail: "\(r.count)", dot: r.scope == "playlist" ? C.purple : r.scope == "all" ? C.cyan : C.red, selected: scope == r.key, lines: 1) { scope = r.key; picked = YTTInbox.scope(items, scope).first?.path; jumpLine = nil } }
+    func railRow(_ r: YTTRailEntry) -> some View { Line(title: r.label + (r.paused ? " \u{00B7} paused" : ""), trail: "\(r.count)", dot: r.scope == "playlist" ? C.purple : r.scope == "all" ? C.cyan : C.red, selected: scope == r.key, lines: 3) { scope = r.key; picked = YTTInbox.scope(items, scope).first?.path; jumpLine = nil } }
 
     var grabView: some View {
         Columns([
@@ -100,14 +100,15 @@ struct YTTChannelsPanel: View {
         // Takeout and Pause all sit in the body, not the header, so they stay fully visible when the column is narrow (900x600).
         Flow(gap: 4) { Btn("Takeout\u{2026}") { if let u = pickFolder("Choose a Google Takeout subscriptions.csv or .zip", files: true, folders: false) { Task { if let y = e.yttService { do { let r = try await y.importTakeout(u); note = r.message } catch { note = error.localizedDescription } }; e.reloadYTT() } } }; Btn(e.yttSettings.pausedAll ? "Resume all" : "Pause all") { let p = !e.yttSettings.pausedAll; e.yttChange { try await $0.setPausedAll(p) } } }.padding(.horizontal, 8).padding(.top, 8)
         VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) { Field("URL, @handle or playlist", $add) { addOne() }.frame(minWidth: 60, maxWidth: .infinity); Btn("Add", .main) { addOne() }.disabled(add.trimmed.isEmpty) }
+            // The Add button sits under the field, so the field gets the full width and its hint is readable in a narrow column (900x600).
+            VStack(alignment: .leading, spacing: 5) { Field("URL, @handle or playlist", $add) { addOne() }.frame(maxWidth: .infinity); Btn("Add", .main) { addOne() }.disabled(add.trimmed.isEmpty) }
             HStack(spacing: 6) { Btn(e.yttBusy ? "Running" : "Run now", .purple) { Task { note = await e.yttRun().message } }.disabled(e.yttBusy || e.yttSources.isEmpty); if let l = e.yttSettings.lastRun { Small("Last run \(Clock.ago(l))") } }
             if let note { Small(note, C.sub) }
         }.padding(8)
         Rule()
         if e.yttSources.isEmpty { Empty("No channels yet", "Import a Takeout CSV or add a handle.") } else { Scroll { ForEach(e.yttSources) { s in
             VStack(alignment: .leading, spacing: 3) {
-                Line(title: s.title, sub: "\(s.scope)\(s.paused ? " \u{00B7} paused" : "")\(s.lastNote.isEmpty ? "" : " \u{00B7} " + s.lastNote)", dot: s.paused ? C.amber : C.red, lines: 1)
+                Line(title: s.title, sub: "\(s.scope)\(s.paused ? " \u{00B7} paused" : "")\(s.lastNote.isEmpty ? "" : " \u{00B7} " + s.lastNote)", dot: s.paused ? C.amber : C.red, lines: 4)
                 HStack(spacing: 4) {
                     Btn(s.paused ? "Resume" : "Pause") { let p = !s.paused; e.yttChange { try await $0.setPaused(s.id, p) } }
                     Btn("Run") { Task { note = await e.yttRun(s.id).message } }.disabled(e.yttBusy)
