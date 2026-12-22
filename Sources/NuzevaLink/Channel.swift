@@ -36,6 +36,7 @@ public final class Channel: @unchecked Sendable {
         return p
     }
 
+    static let needsAllow = "macOS is not letting Nuzeva reach your network yet. Press Allow when macOS asks, or turn Nuzeva on in System Settings, Privacy & Security, Local Network. No password is needed."
     func open(timeout: Double) async throws {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             let once = Once()
@@ -49,7 +50,7 @@ public final class Channel: @unchecked Sendable {
                 _ = conn
             }
             conn.start(queue: Self.queue)
-            Self.queue.asyncAfter(deadline: .now() + timeout) { [conn] in once.run { conn.cancel(); c.resume(throwing: NuzevaError("No answer in \(Int(timeout.rounded(.up))) s.")) } }
+            Self.queue.asyncAfter(deadline: .now() + timeout) { [conn] in once.run { let no = conn.currentPath?.unsatisfiedReason == .localNetworkDenied; conn.cancel(); c.resume(throwing: NuzevaError(no ? Self.needsAllow : "No answer in \(Int(timeout.rounded(.up))) s.")) } }
         }
         guard let m = conn.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata else { conn.cancel(); throw NuzevaError("The connection is not encrypted.") }
         var fp = ""

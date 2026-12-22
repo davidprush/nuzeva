@@ -19,7 +19,7 @@ ln -s ../MacOS/Nuzeva "$APP/Contents/Helpers/nuzeva"
 LIB="$BIN/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
 [ -s "$LIB" ] || LIB="$(find "$BIN/" -name '*.metallib' -type f | head -1)"
 [ -s "$LIB" ] || { echo "The MLX Metal library is missing" >&2; exit 1; }
-cp "$LIB" "$APP/Contents/MacOS/mlx.metallib"
+cp "$LIB" "$APP/Contents/Resources/mlx.metallib"; ln -s ../Resources/mlx.metallib "$APP/Contents/MacOS/mlx.metallib"
 
 cp -R Resources/World "$APP/Contents/Resources/World"
 cp Resources/icon-1024.png "$APP/Contents/Resources/icon-1024.png"
@@ -55,7 +55,6 @@ PLIST
 plutil -lint "$APP/Contents/Info.plist"
 
 codesign --force --sign - --identifier com.nuzeva.worker "$APP/Contents/MacOS/NuzevaMLXWorker"
-codesign --force --sign - "$APP/Contents/MacOS/mlx.metallib"
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict "$APP"
 

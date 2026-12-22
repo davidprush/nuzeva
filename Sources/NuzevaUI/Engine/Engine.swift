@@ -82,7 +82,7 @@ public struct WorldCache: Codable, Sendable {
     public struct Toast: Equatable, Identifiable { public let id = UUID(); public let text: String, bad: Bool }
 
     public init(paths: AppPaths = AppPaths(), headless: Bool = false, name: String? = nil, http: HTTPFetching = HTTPClient.shared) {
-        self.paths = paths; self.headless = headless; self.name = name; self.http = http
+        self.paths = paths; self.headless = headless; if let name { try? SafeFile.write(Data(name.utf8), to: paths.file("name")) }; self.name = name ?? (try? String(contentsOf: paths.file("name"), encoding: .utf8)); self.http = http
         local = SafeFile.load(LocalPrefs.self, from: paths.file("ui.json")) ?? LocalPrefs(); Theme.apply(local)
     }
     public var hasStore: Bool { DataStore.exists(paths) }

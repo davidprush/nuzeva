@@ -56,7 +56,7 @@ public enum RemoteInstall {
         guard let v = arch.dropFirst().first?.split(separator: ".").first.flatMap({ Int($0) }), v >= 15 else { throw NuzevaError("\(host) needs macOS 15 or later.") }
         step("Copying the app"); let tar = Process(); tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar"); tar.arguments = ["-C", app.deletingLastPathComponent().path, "-czf", "-", app.lastPathComponent]; tar.standardError = FileHandle.nullDevice; tar.environment = ProcessInfo.processInfo.environment.merging(["COPYFILE_DISABLE": "1"]) { $1 }
         let n = quote(app.lastPathComponent), e = env.map { "\($0.key)=\(quote($0.value))" }.joined(separator: " ")
-        _ = try run(host, port: port, extra: extra, "set -e; mkdir -p ~/Applications; T=$(mktemp -d ~/Applications/.nuzeva-new.XXXXXX); tar -xzf - -C \"$T\"; /usr/bin/codesign --verify --deep --strict \"$T\"/\(n); if [ -e ~/Applications/\(n) ]; then mv ~/Applications/\(n) \"$T/old\"; fi; mv \"$T\"/\(n) ~/Applications/\(n); rm -rf \"$T\"", input: tar)
+        _ = try run(host, port: port, extra: extra, "set -e; mkdir -p ~/Applications; T=$(mktemp -d ~/Applications/.nuzeva-new.XXXXXX); trap 'rm -rf \"$T\"' EXIT; tar -xzf - -C \"$T\"; /usr/bin/codesign --verify --deep --strict \"$T\"/\(n); if [ -e ~/Applications/\(n) ]; then mv ~/Applications/\(n) \"$T/old\"; fi; mv \"$T\"/\(n) ~/Applications/\(n); rm -rf \"$T\"", input: tar)
         let cli = "\(e.isEmpty ? "" : "env \(e) ")~/Applications/\(n)/Contents/Helpers/nuzeva"
         guard serve else { return "Installed in ~/Applications on \(host). Open it there, or run: \(cli) serve" }
         step("Starting the Primary"); return try run(host, port: port, extra: extra, "\(cli) start\(login ? " --login" : "")\(name.map { " --name \(quote($0))" } ?? "")")

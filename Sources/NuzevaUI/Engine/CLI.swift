@@ -62,7 +62,7 @@ public enum CLI {
                     out("Starting fresh in \(d.path)"); try paths.ensure(); let s = try DataStore.create(paths: paths, dataFolder: d, device: e.macName); try await e.use(s, port: port)
                 } else { try await e.open(port: port) }
                 if e.link!.pairing.current() == nil, e.isPrimary { e.showCode() }
-                lock.note("headless", port: e.link!.port); try pair(paths, new: false); if case .readOnly(let w) = e.storeState { out(w) }
+                lock.note("headless", port: e.link!.port); if e.isPrimary { try pair(paths, new: false) } else { try status(paths) }; if case .readOnly(let w) = e.storeState { out(w) }
             } catch { lock.free(); fail(error.localizedDescription) }
         }
     }
@@ -88,6 +88,7 @@ public enum CLI {
                 if !e.hasStore { try await e.use(try DataStore.create(paths: paths, dataFolder: folder(a), adoptVault: nil, device: e.macName, starter: false), port: 0, browse: false, loops: false) } else { try await e.open(port: 0, browse: false, loops: false) }
                 try await e.join(nil, address: host, port: opt(a, "--port").flatMap(UInt16.init) ?? Nuzeva.port, code: code)
                 for _ in 0..<600 { if e.sync.lastSync != nil, !e.sync.syncing { break }; try await Task.sleep(nanoseconds: 200_000_000); e.pullLink() }
+                if e.sync.lastSync == nil { fail("Linked, but the first copy has not arrived yet: \(e.sync.error ?? "no answer"). It will continue when Nuzeva runs here.") }
                 out("Linked to \(e.fleet?.primary?.info.name ?? host). Notes here: \((try? e.store?.vault.scan().count) ?? 0). Open Nuzeva to use it."); e.stop(); lock.free(); exit(0)
             } catch { lock.free(); fail(error.localizedDescription) }
         }
@@ -96,14 +97,16 @@ public enum CLI {
 
     static func program() -> String { (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).resolvingSymlinksInPath().path }
     static func start(_ paths: AppPaths, _ a: [String]) throws {
-        if let o = NodeLock.owner(paths) { if o.kind != "headless" { throw NuzevaError("The Nuzeva app is open here. Quit it first.") }; out("Already running."); try pair(paths, new: false); return }
+        if let o = NodeLock.owner(paths) { if o.kind != "headless" { throw NuzevaError("The Nuzeva app is open here. Quit it first.") }; out("Already running."); try shown(paths); return }
         try paths.ensure(); let args = a.filter { $0 != "--login" }
         if a.contains("--login") { try LoginAgent.install(program: program(), args: args, paths: paths) } else {
             let log = paths.file("primary.log"); FileManager.default.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600]); let h = try FileHandle(forWritingTo: log), p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/nohup"); p.arguments = [program(), "serve"] + args; p.standardInput = FileHandle.nullDevice; p.standardOutput = h; p.standardError = h; try p.run()
         }
-        for _ in 0..<150 { if let o = NodeLock.owner(paths), o.port > 0, PairingDesk(paths).current() != nil || SafeFile.load(Fleet.self, from: paths.file("fleet.json")) != nil { try pair(paths, new: false); return }; usleep(100_000) }
+        for _ in 0..<150 { if let o = NodeLock.owner(paths), o.port > 0, PairingDesk(paths).current() != nil || SafeFile.load(Fleet.self, from: paths.file("fleet.json")) != nil { try shown(paths); return }; usleep(100_000) }
         throw NuzevaError("It did not start. Look at \(paths.file("primary.log").path)")
     }
+    /// A Primary shows its code; a client shows what it is linked to.
+    static func shown(_ paths: AppPaths) throws { if let f = SafeFile.load(Fleet.self, from: paths.file("fleet.json")), let me = try? NodeIdentity.loadOrCreate(paths), f.primaryID != me.id { try status(paths) } else { try pair(paths, new: false) } }
     static func pair(_ paths: AppPaths, new: Bool) throws {
         guard DataStore.exists(paths) else { throw NuzevaError("Nuzeva is not set up on this Mac. Run: nuzeva serve") }
         let me = try NodeIdentity.loadOrCreate(paths), f = SafeFile.load(Fleet.self, from: paths.file("fleet.json")), o = NodeLock.owner(paths), desk = PairingDesk(paths)

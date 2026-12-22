@@ -161,7 +161,9 @@ public final class NodeLink: @unchecked Sendable {
         var last: Error = NuzevaError("That Mac could not be found on the network.")
         var tries: [(NWEndpoint, NWInterface?)] = []
         if let id, let n = lock.withLock({ found[id] }) { tries += n.interfaces.map { (n.endpoint, $0) } }
-        for a in addresses where !a.isEmpty { tries.append((.hostPort(host: NWEndpoint.Host(a), port: NWEndpoint.Port(rawValue: port)!), nil)) }
+        // The address that worked when linking is tried first.
+        let known = id != nil && id == fleet.fleet.primaryID ? (try? String(contentsOf: paths.file("primary-address"), encoding: .utf8)).map { [$0] } ?? [] : []
+        for a in known + addresses.filter({ !known.contains($0) }) where !a.isEmpty { tries.append((.hostPort(host: NWEndpoint.Host(a), port: NWEndpoint.Port(rawValue: port)!), nil)) }
         for (e, i) in tries {
             let ch = Channel(NWConnection(to: e, using: Channel.parameters(me, interface: i)))
             do {
@@ -186,6 +188,7 @@ public final class NodeLink: @unchecked Sendable {
         try await PairProof.run(on: ch, code: digits, me: me.fingerprint)
         let r = try await ch.ask(LinkMessage("pair.finish", try JSON.from(mine)))
         guard let f = try r.args["fleet"]?.decode(Fleet.self), f.devices.contains(where: { $0.fingerprint == ch.peerFingerprint }) else { throw NuzevaError("The Primary sent an unreadable list of Macs.") }
+        if target == nil { try? SafeFile.write(Data(address.trimmed.utf8), to: paths.file("primary-address")) } else { try? FileManager.default.removeItem(at: paths.file("primary-address")) }
         client.reset(keepBase: false)
         fleet.adopt(f); refreshAdvert()
         log("Linked to \(f.primary?.info.name ?? "the Primary") over \(ch.kind.rawValue)")
