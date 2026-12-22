@@ -9,6 +9,7 @@ import NuzevaFeeds
 import NuzevaHazards
 import NuzevaMarkets
 import NuzevaLibrary
+import NuzevaYTT
 import NuzevaMLX
 
 /// Choices that belong to this Mac only.
@@ -72,6 +73,12 @@ public struct WorldCache: Codable, Sendable {
     @Published public private(set) var automations: [Automation] = []
     @Published public private(set) var notices: [Notice] = []
     @Published public private(set) var channels: [TranscriptChannel] = []
+    // YTT page data (NuzevaYTT). Synced desk records.
+    @Published public private(set) var yttSources: [YTTSource] = []
+    @Published public private(set) var yttSettings = YTTSettings()
+    @Published public private(set) var yttSearches: [YTTSavedSearch] = []
+    @Published public var yttBusy = false
+    var yttChecked = Date.distantPast
     @Published public private(set) var prefs = DeskPrefs()
     @Published public private(set) var brief: Brief?
 
@@ -132,6 +139,8 @@ public struct WorldCache: Codable, Sendable {
             if every("quotes", 300, now) { Task { await self.refreshQuotes() } }
         } else if every("pull", 45, now) { Task { await self.pullWorld() } }
         if isPrimary, s.isReady { await runDue(now: now) }
+        // YTT schedules run on the Primary, window or headless, checked once a minute.
+        if isPrimary, s.isReady, now.timeIntervalSince(yttChecked) >= 60 { yttChecked = now; await runYTTDue(now: now) }
         if every("mirror", 60, now), s.mirrors { let f = index.files; Task.detached { s.refreshMirror(f) } }
         if every("snaps", 60, now) { refreshSnapshots() }
     }
@@ -148,7 +157,7 @@ public struct WorldCache: Codable, Sendable {
         if on("watch") { watch = d.all(WatchSymbol.self).sorted { $0.order < $1.order } }; if on("holding") { holdings = d.all(Holding.self) }; if on("alert") { alerts = d.all(PriceAlert.self) }; if on("saved") { saved = d.all(SavedStory.self).sorted { $0.savedAt > $1.savedAt } }
         if on("vote") { votes = d.all(StoryVote.self) }; if on("pin") { pins = d.all(MapPin.self) }; if on("chat") { chats = d.all(ChatLog.self).sorted { $0.at > $1.at } }; if on("idea") { ideas = d.all(Idea.self).sorted { $0.createdAt > $1.createdAt } }
         if on("history") { history = d.all(HistoryEntry.self).sorted { $0.at > $1.at } }; if on("link") { links = d.all(SavedLink.self).sorted { $0.at > $1.at } }; if on("automation") { automations = d.all(Automation.self).sorted { $0.name < $1.name } }; if on("notice") { notices = d.all(Notice.self).sorted { $0.at > $1.at } }
-        if on("channel") { channels = d.all(TranscriptChannel.self).sorted { $0.name < $1.name } }; if on("prefs") { prefs = d.get(DeskPrefs.self, "main") ?? DeskPrefs() }; if on("brief") { brief = d.get(Brief.self, "latest") }
+        if on("channel") { channels = d.all(TranscriptChannel.self).sorted { $0.name < $1.name } }; if on(YTTSource.kind) { yttSources = d.all(YTTSource.self).sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending } }; if on(YTTSettings.kind) { yttSettings = d.get(YTTSettings.self, "main") ?? YTTSettings() }; if on(YTTSavedSearch.kind) { yttSearches = d.all(YTTSavedSearch.self).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending } }; if on("prefs") { prefs = d.get(DeskPrefs.self, "main") ?? DeskPrefs() }; if on("brief") { brief = d.get(Brief.self, "latest") }
         if ["topic", "vote", "prefs"].contains(where: on) { rerank() }
     }
     public func put<T: DeskItem>(_ x: T) { attempt { try need().desk.put(x) }; loadDesk(T.kind) }

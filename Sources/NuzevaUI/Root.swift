@@ -48,7 +48,7 @@ struct RootView: View {
         if nav.tab == .brain { Btn("+ New note", .main) { e.attempt { nav.open(note: try e.newNote("Untitled \(Clock.format(Date(), "HH.mm.ss"))", folder: nav.folder.isEmpty || nav.folder == "Templates" ? "00 Inbox" : nav.folder), e) } } } else { Btn("+ Capture", .main) { nav.capture = true } }
     }.padding(.horizontal, 12).frame(maxHeight: .infinity) }.frame(height: 38) }
 
-    @ViewBuilder var tab: some View { switch nav.tab { case .hud: HudTab(arrange: $arrange); case .globe: GlobeTab(); case .map: MapTab(); case .news: NewsTab(); case .markets: MarketsTab(); case .day: DayTab(); case .brain: BrainTab(); case .graph: GraphTab(); case .library: LibraryTab(); case .assistant: AssistantTab(); case .systems: SystemsTab(); case .settings: SettingsTab() } }
+    @ViewBuilder var tab: some View { switch nav.tab { case .hud: HudTab(arrange: $arrange); case .globe: GlobeTab(); case .map: MapTab(); case .news: NewsTab(); case .markets: MarketsTab(); case .day: DayTab(); case .brain: BrainTab(); case .graph: GraphTab(); case .library: LibraryTab(); case .ytt: YTTTab(); case .assistant: AssistantTab(); case .systems: SystemsTab(); case .settings: SettingsTab() } }
 }
 
 struct CommandBar: View { @EnvironmentObject var e: Engine; @EnvironmentObject var nav: Nav; @State private var q = ""; @State private var hits: [SearchHit] = []; @State private var at = 0; @FocusState private var on: Bool

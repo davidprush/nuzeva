@@ -24,7 +24,7 @@ extension Font {
     static func mono(_ s: CGFloat, _ w: Font.Weight = .regular) -> Font { .system(size: s * Theme.scale, weight: w, design: .monospaced) }
 }
 
-enum Tab: String, CaseIterable, Identifiable { case hud = "HUD", globe = "GLOBE", map = "MAP", news = "NEWS", markets = "MARKETS", day = "DAY", brain = "BRAIN", graph = "GRAPH", library = "LIBRARY", assistant = "ASSISTANT", systems = "SYSTEMS", settings = "SETTINGS"; var id: String { rawValue } }
+enum Tab: String, CaseIterable, Identifiable { case hud = "HUD", globe = "GLOBE", map = "MAP", news = "NEWS", markets = "MARKETS", day = "DAY", brain = "BRAIN", graph = "GRAPH", library = "LIBRARY", ytt = "YTT", assistant = "ASSISTANT", systems = "SYSTEMS", settings = "SETTINGS"; var id: String { rawValue } }
 
 /// Where the window is and what is selected. Kept apart from the engine so the headless Primary has none of it.
 @MainActor final class Nav: ObservableObject {
