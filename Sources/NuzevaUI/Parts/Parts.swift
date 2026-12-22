@@ -77,13 +77,15 @@ struct BarScroll<V: View>: View {
     @State private var pos = ScrollPosition(edge: .top); @State private var m = Size3(); @State private var from: CGFloat?
     static var startAtEnd: Bool { ProcessInfo.processInfo.environment["NUZEVA_SCROLL"] == "end" }
     var body: some View { VStack(spacing: 5) {
-        ScrollView { v.padding(.trailing, footer ? 9 : 0) }.scrollIndicators(.hidden).scrollPosition($pos)
+        ScrollView { v.padding(.trailing, footer ? 9 : m.over ? 8 : 0) }.scrollIndicators(.hidden).scrollPosition($pos)
             .onScrollGeometryChange(for: Size3.self, of: { Size3(y: $0.contentOffset.y, view: $0.containerSize.height, all: $0.contentSize.height) }) { _, n in m = n }
             .overlay(alignment: .topTrailing) { if m.over { bar } }
-        if footer { Button { withAnimation(.easeOut(duration: 0.2)) { if m.atEnd { pos.scrollTo(edge: .top) } else { pos.scrollTo(y: min(m.y + m.view * 0.85, m.all - m.view)) } } } label: {
+        if footer { Button { step() } label: {
             HStack(spacing: 6) { Image(systemName: m.atEnd ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .bold)); Text(m.atEnd ? "BACK TO TOP" : "MORE BELOW").font(.mono(9.5, .medium)) }
                 .foregroundStyle(C.blue).frame(maxWidth: .infinity).frame(height: 20).background(C.tile).overlay(Rectangle().strokeBorder(C.border)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(m.atEnd ? "Back to the top of this column" : "Show more of this column") }
-    }.task { if footer, Self.startAtEnd { try? await Task.sleep(nanoseconds: 1_500_000_000); pos.scrollTo(edge: .bottom) } } }
+    }.task { if footer, Self.startAtEnd { for _ in 0..<12 { try? await Task.sleep(nanoseconds: 700_000_000); if m.over, m.atEnd { break }; if m.over { step() } } } } }
+    /// What the button does. Captures use it too, so a scrolled picture shows what the button reaches.
+    func step() { withAnimation(.easeOut(duration: 0.2)) { if m.atEnd { pos.scrollTo(edge: .top) } else { pos.scrollTo(y: min(m.y + m.view * 0.85, m.all - m.view)) } } }
     var bar: some View {
         let h = max(26, m.view * m.view / max(1, m.all)), room = max(1, m.view - h), y = min(room, max(0, room * m.y / max(1, m.all - m.view)))
         return ZStack(alignment: .topTrailing) { Rectangle().fill(C.border.opacity(0.45)).frame(width: 4, height: m.view)
@@ -114,7 +116,7 @@ struct Flow: Layout { var gap: CGFloat = 6
 struct Col { let name: String, min: CGFloat, weight: CGFloat, main: Bool, view: AnyView
     init<V: View>(_ n: String, min: CGFloat, weight: CGFloat = 1, main: Bool = false, @ViewBuilder _ v: () -> V) { name = n; self.min = min; self.weight = weight; self.main = main; view = AnyView(v()) } }
 struct Columns: View {
-    let cols: [Col]; @State private var pick: String?; init(_ c: [Col]) { cols = c }
+    let cols: [Col]; @State private var pick: String? = ProcessInfo.processInfo.environment["NUZEVA_COLUMN"]; init(_ c: [Col]) { cols = c }
     static func fit(_ cols: [(min: CGFloat, main: Bool)], width: CGFloat, picked: Int?, gap: CGFloat = 8) -> [Int] {
         var order: [Int] = []; if let picked { order.append(picked) }; order += cols.indices.filter { cols[$0].main && $0 != picked }; order += cols.indices.filter { !order.contains($0) }
         var used: CGFloat = 0, show: [Int] = []; for i in order { let need = cols[i].min + (show.isEmpty ? 0 : gap); if show.isEmpty || used + need <= width { show.append(i); used += need } }

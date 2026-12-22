@@ -11,7 +11,7 @@ PY
 i=0
 for t in $TABS; do i=$((i+1))
   env NUZEVA_HOME="$NH" NUZEVA_TAB="$t" NUZEVA_SIZE="$SIZE" NUZEVA_PORT="${NUZEVA_PORT:-48731}" "$APP/Contents/MacOS/Nuzeva" >> "$OUT/app.log" 2>&1 & P=$!
-  sleep "${WAIT:-9}"; W="$("$BIN" $P)"; F="$OUT/$(printf %02d ${N:-$i})-${t:l}${NUZEVA_SCROLL:+-scrolled}-$THEME-$SIZE.png"
+  sleep "${WAIT:-9}"; W="$("$BIN" $P)"; F="$OUT/$(printf %02d ${N:-$i})-${t:l}${NUZEVA_COLUMN:+-${${NUZEVA_COLUMN:l}// /-}}${NUZEVA_SCROLL:+-scrolled}-$THEME-$SIZE.png"
   if [ -n "$W" ]; then screencapture -x -o -l"$W" "$F" && echo "$F $(sips -g pixelWidth -g pixelHeight "$F" | awk '/pixel/{printf "%s ",$2}')"; else echo "$t: no window"; fi
   kill $P 2>/dev/null; wait $P 2>/dev/null
 done
