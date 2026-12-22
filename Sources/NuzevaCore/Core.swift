@@ -210,6 +210,7 @@ public enum Assets {
         var roots: [URL] = []
         if let env = ProcessInfo.processInfo.environment["NUZEVA_RESOURCES"] { roots.append(URL(fileURLWithPath: env)) }
         if let r = Bundle.main.resourceURL { roots.append(r) }
+        if let x = Bundle.main.executableURL?.resolvingSymlinksInPath() { roots.append(x.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources")) }
         roots.append(URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources"))
         return roots.map { $0.appendingPathComponent(name) }.first { FileManager.default.fileExists(atPath: $0.path) }
     }

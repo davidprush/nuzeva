@@ -1,0 +1,66 @@
+#!/bin/zsh
+# Builds dist/Nuzeva.app and dist/Nuzeva.dmg. No sudo, no password, no network once packages are resolved.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
+DIST="$ROOT/dist"; APP="$DIST/Nuzeva.app"; STAGE="$DIST/stage"; DMG="$DIST/Nuzeva.dmg"
+VERSION="$(sed -nE 's/.*static let version = "([^"]+)".*/\1/p' Sources/NuzevaCore/Core.swift | head -1)"; BUILD="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
+[ -n "$VERSION" ] || { echo "no version found" >&2; exit 1; }
+
+swift build -c release -j 2 --product NuzevaApp
+swift build -c release -j 2 --product NuzevaMLXWorker
+BIN="$(swift build -c release --show-bin-path)"
+rm -rf "$APP" "$STAGE" "$DMG" "$DMG.sha256"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources"
+cp "$BIN/NuzevaApp" "$APP/Contents/MacOS/Nuzeva"
+cp "$BIN/NuzevaMLXWorker" "$APP/Contents/MacOS/NuzevaMLXWorker"
+strip -Sx "$APP/Contents/MacOS/Nuzeva" "$APP/Contents/MacOS/NuzevaMLXWorker"
+ln -s ../MacOS/Nuzeva "$APP/Contents/Helpers/nuzeva"
+
+LIB="$BIN/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
+[ -s "$LIB" ] || LIB="$(find "$BIN/" -name '*.metallib' -type f | head -1)"
+[ -s "$LIB" ] || { echo "The MLX Metal library is missing" >&2; exit 1; }
+cp "$LIB" "$APP/Contents/MacOS/mlx.metallib"
+
+cp -R Resources/World "$APP/Contents/Resources/World"
+cp Resources/icon-1024.png "$APP/Contents/Resources/icon-1024.png"
+SET="$DIST/AppIcon.iconset"; rm -rf "$SET"; mkdir -p "$SET"
+for s in 16 32 128 256 512; do
+  sips -z $s $s Resources/icon-1024.png --out "$SET/icon_$s""x$s.png" >/dev/null
+  sips -z $((s*2)) $((s*2)) Resources/icon-1024.png --out "$SET/icon_$s""x$s@2x.png" >/dev/null
+done
+iconutil -c icns "$SET" -o "$APP/Contents/Resources/AppIcon.icns"; rm -rf "$SET"
+
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleDisplayName</key><string>Nuzeva</string>
+  <key>CFBundleExecutable</key><string>Nuzeva</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleIdentifier</key><string>com.nuzeva.app</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleName</key><string>Nuzeva</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUILD</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
+  <key>LSArchitecturePriority</key><array><string>arm64</string></array>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>Nuzeva finds and links your own Macs over Thunderbolt, Ethernet or Wi-Fi.</string>
+  <key>NSBonjourServices</key><array><string>_nuzeva._tcp</string></array>
+</dict></plist>
+PLIST
+plutil -lint "$APP/Contents/Info.plist"
+
+codesign --force --sign - --identifier com.nuzeva.worker "$APP/Contents/MacOS/NuzevaMLXWorker"
+codesign --force --sign - "$APP/Contents/MacOS/mlx.metallib"
+codesign --force --sign - "$APP"
+codesign --verify --deep --strict "$APP"
+
+mkdir -p "$STAGE"; cp -R "$APP" "$STAGE/"; ln -s /Applications "$STAGE/Applications"
+hdiutil create -volname Nuzeva -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+codesign --force --sign - "$DMG"; codesign --verify "$DMG"
+rm -rf "$STAGE"
+(cd "$DIST" && shasum -a 256 Nuzeva.dmg | tee Nuzeva.dmg.sha256); ls -l "$DMG"; du -sh "$APP"
