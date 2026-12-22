@@ -41,7 +41,9 @@ public enum ModelCatalog {
     }
 }
 
-public struct Generated: Sendable, Equatable { public var text: String, tokens: Int, seconds: Double, model: String }
+public struct Generated: Sendable, Equatable { public var text: String, tokens: Int, seconds: Double, model: String
+    public init(text: String, tokens: Int, seconds: Double, model: String) { self.text = text; self.tokens = tokens; self.seconds = seconds; self.model = model }
+}
 
 /// Runs the MLX worker as its own process. If a model crashes it, the app keeps going and the next request starts a new one.
 public actor ModelWorker {

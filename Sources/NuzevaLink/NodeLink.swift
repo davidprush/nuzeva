@@ -12,6 +12,7 @@ public struct LinkEvent: Codable, Sendable, Identifiable, Equatable { public var
 
 public struct SyncStatus: Sendable, Equatable {
     public var connected = false, link: LinkKind?, lastSync: Date?, waiting = 0, error: String?, syncing = false
+    public init() {}
 }
 
 /// Pairing, the Primary's service and the client's sync, for one Mac.
@@ -132,16 +133,26 @@ public final class NodeLink: @unchecked Sendable {
         let b = NWBrowser(for: .bonjourWithTXTRecord(type: Nuzeva.bonjourType, domain: nil), using: NWParameters())
         b.browseResultsChangedHandler = { [weak self] results, _ in
             guard let self else { return }
-            let kinds = Interfaces.kinds(); var next: [String: NearbyMac] = [:]
-            for r in results {
-                guard case .bonjour(let t) = r.metadata, let id = t["id"], id != self.me.id else { continue }
-                let ordered = r.interfaces.sorted { (kinds[$0.name] ?? .other) < (kinds[$1.name] ?? .other) }
-                next[id] = NearbyMac(id: id, name: t["name"] ?? "Mac", role: t["role"] ?? "", epoch: Int(t["epoch"] ?? "") ?? 0, link: ordered.first.map { kinds[$0.name] ?? .other } ?? .other, endpoint: r.endpoint, interfaces: ordered)
-            }
+            let next = Dictionary(Self.read(results, except: self.me.id).map { ($0.id, $0) }) { a, _ in a }
             self.lock.withLock { self.found = next }
             self.onStatus?()
         }
         b.start(queue: Channel.queue); browser = b
+    }
+
+    /// Lists nearby Macs without joining anything. Used by setup, before this Mac has data.
+    public static func watch(_ f: @escaping @Sendable ([NearbyMac]) -> Void) -> Stopper {
+        let b = NWBrowser(for: .bonjourWithTXTRecord(type: Nuzeva.bonjourType, domain: nil), using: NWParameters())
+        b.browseResultsChangedHandler = { results, _ in f(read(results, except: "")) }
+        b.start(queue: Channel.queue); return Stopper { b.cancel() }
+    }
+    static func read(_ results: Set<NWBrowser.Result>, except me: String) -> [NearbyMac] {
+        let kinds = Interfaces.kinds()
+        return results.compactMap { r in
+            guard case .bonjour(let t) = r.metadata, let id = t["id"], id != me else { return nil }
+            let ordered = r.interfaces.sorted { (kinds[$0.name] ?? .other) < (kinds[$1.name] ?? .other) }
+            return NearbyMac(id: id, name: t["name"] ?? "Mac", role: t["role"] ?? "", epoch: Int(t["epoch"] ?? "") ?? 0, link: ordered.first.map { kinds[$0.name] ?? .other } ?? .other, endpoint: r.endpoint, interfaces: ordered)
+        }.sorted { ($0.link, $0.name) < ($1.link, $1.name) }
     }
 
     // MARK: Connecting
@@ -250,3 +261,4 @@ public final class NodeLink: @unchecked Sendable {
         onStatus?()
     }
 }
+public final class Stopper: @unchecked Sendable { private let f: () -> Void; init(_ f: @escaping () -> Void) { self.f = f }; public func stop() { f() } }

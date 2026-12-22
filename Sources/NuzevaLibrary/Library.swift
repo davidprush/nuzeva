@@ -75,7 +75,9 @@ public enum YtDlp {
     }
 }
 
-public struct WikiArticle: Sendable, Identifiable, Equatable, Hashable { public var id: String { url }; public var title: String, url: String, abstract: String, text: String }
+public struct WikiArticle: Sendable, Identifiable, Equatable, Hashable { public var id: String { url }; public var title: String, url: String, abstract: String, text: String
+    public init(title: String, url: String, abstract: String, text: String) { self.title = title; self.url = url; self.abstract = abstract; self.text = text }
+}
 
 /// The offline Wikipedia library: an adopted NuzeHub file (always read-only) and Nuzeva's own small file for articles you add.
 public final class WikiLibrary: @unchecked Sendable {

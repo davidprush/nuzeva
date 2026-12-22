@@ -43,6 +43,14 @@ public enum Sun {
     }
 }
 
+extension Sun {
+    /// The line between day and night: every place a quarter turn from where the sun is overhead.
+    public static func edge(_ d: Date = Date()) -> [LatLon] {
+        let s = overhead(d), a = s.lat * .pi / 180
+        return stride(from: 0.0, to: 360, by: 3).map { deg in let b = deg * .pi / 180, la = asin(cos(a) * cos(b)); return LatLon(la * 180 / .pi, LatLon.wrap(s.lon + atan2(sin(b) * cos(a), -sin(a) * sin(la)) * 180 / .pi)) }
+    }
+}
+
 /// The globe is an orthographic view. The Metal shader and the marker overlay use the same numbers.
 public struct GlobeCamera: Sendable, Equatable {
     public var lat = 25.0, lon = -40.0, zoom = 1.0

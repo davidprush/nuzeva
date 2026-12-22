@@ -78,9 +78,10 @@ public struct NuzeHubImport: Sendable {
 
     func write(to s: DataStore) throws {
         let d = s.desk
-        try d.put(feeds); try d.put(topics); try d.put(tasks); try d.put(events); try d.put(ideas); try d.put(alerts); try d.put(watch); try d.put(votes); try d.put(saved); try d.put(links)
-        try d.put(history); try d.put(pins); try d.put(chats); try d.put(automations); try d.put(notices)
-        if raw["desk"] != nil || raw["prefs"] != nil { try d.put(prefs) }
+        func add<T: DeskItem>(_ l: [T]) throws { try d.put(l.filter { d.get(T.self, $0.id) == nil }) }
+        try add(feeds); try add(topics); try add(tasks); try add(events); try add(ideas); try add(alerts); try add(watch); try add(votes); try add(saved); try add(links)
+        try add(history); try add(pins); try add(chats); try add(automations); try add(notices)
+        if d.get(DeskPrefs.self, "main") == nil, raw["desk"] != nil || raw["prefs"] != nil { try d.put(prefs) }
         if !holdingsNote.trimmed.isEmpty { try d.put(SavedLink(id: "nuzehub-holdings-note", url: "", title: "Holdings note from NuzeHub", note: holdingsNote)) }
         guard !notes.isEmpty else { return }
         // Notes NuzeHub already keeps in the vault are recognized by id and never written twice.

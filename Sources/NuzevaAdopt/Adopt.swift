@@ -122,6 +122,14 @@ public enum Adopter {
         return (store, r)
     }
 
+    /// Adds a NuzeHub file or export to a store that is already in use. Items already here are left alone.
+    public static func importDesk(_ file: URL, into store: DataStore) throws -> Int {
+        try store.requireWritable()
+        let imp = try NuzeHubImport(data: try Data(contentsOf: file)); try imp.write(to: store)
+        try SafeFile.write(try Coding.encoder.encode(imp.withoutSecrets), to: store.dataURL.appendingPathComponent("imports/\(Clock.format(Date(), "yyyyMMdd-HHmmss"))-\(file.lastPathComponent)"), permissions: 0o600)
+        return imp.total
+    }
+
     /// Finds the old 10-minute Git sync, so it can be turned off from Nuzeva. Nothing is changed here.
     public static func gitSyncAgents(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [(label: String, file: URL)] {
         let dir = home.appendingPathComponent("Library/LaunchAgents")
