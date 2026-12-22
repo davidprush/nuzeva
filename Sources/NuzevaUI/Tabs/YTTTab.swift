@@ -96,13 +96,11 @@ struct YTTChannelsPanel: View {
     @EnvironmentObject var e: Engine
     @State private var add = ""
     @State private var note: String?
-    var body: some View { Panel("Channels", "\(e.yttSources.count) followed", pad: false, trailing: {
-        HStack(spacing: 4) {
-            Btn("Takeout\u{2026}") { if let u = pickFolder("Choose a Google Takeout subscriptions.csv or .zip", files: true, folders: false) { Task { if let y = e.yttService { do { let r = try await y.importTakeout(u); note = r.message } catch { note = error.localizedDescription } }; e.reloadYTT() } } }
-            Btn(e.yttSettings.pausedAll ? "Resume all" : "Pause all") { let p = !e.yttSettings.pausedAll; e.yttChange { try await $0.setPausedAll(p) } }
-        } }) { VStack(alignment: .leading, spacing: 0) {
+    var body: some View { Panel("Channels", "\(e.yttSources.count) followed", pad: false) { VStack(alignment: .leading, spacing: 0) {
+        // Takeout and Pause all sit in the body, not the header, so they stay fully visible when the column is narrow (900x600).
+        Flow(gap: 4) { Btn("Takeout\u{2026}") { if let u = pickFolder("Choose a Google Takeout subscriptions.csv or .zip", files: true, folders: false) { Task { if let y = e.yttService { do { let r = try await y.importTakeout(u); note = r.message } catch { note = error.localizedDescription } }; e.reloadYTT() } } }; Btn(e.yttSettings.pausedAll ? "Resume all" : "Pause all") { let p = !e.yttSettings.pausedAll; e.yttChange { try await $0.setPausedAll(p) } } }.padding(.horizontal, 8).padding(.top, 8)
         VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) { Field("URL, @handle or playlist", $add) { addOne() }; Btn("Add", .main) { addOne() }.disabled(add.trimmed.isEmpty) }
+            HStack(spacing: 6) { Field("URL, @handle or playlist", $add) { addOne() }.frame(minWidth: 60, maxWidth: .infinity); Btn("Add", .main) { addOne() }.disabled(add.trimmed.isEmpty) }
             HStack(spacing: 6) { Btn(e.yttBusy ? "Running" : "Run now", .purple) { Task { note = await e.yttRun().message } }.disabled(e.yttBusy || e.yttSources.isEmpty); if let l = e.yttSettings.lastRun { Small("Last run \(Clock.ago(l))") } }
             if let note { Small(note, C.sub) }
         }.padding(8)

@@ -15,6 +15,12 @@ cp "$BIN/NuzevaApp" "$APP/Contents/MacOS/Nuzeva"
 cp "$BIN/NuzevaMLXWorker" "$APP/Contents/MacOS/NuzevaMLXWorker"
 strip -Sx "$APP/Contents/MacOS/Nuzeva" "$APP/Contents/MacOS/NuzevaMLXWorker"
 ln -s ../MacOS/Nuzeva "$APP/Contents/Helpers/nuzeva"
+# The bundled yt-dlp (official yt-dlp_macos). The hash must match the release's published SHA2-256SUMS.
+YTDLP="$ROOT/Vendor/yt-dlp"
+[ -x "$YTDLP" ] || { echo "Vendor/yt-dlp is missing" >&2; exit 1; }
+WANT="$(awk '$2 == "yt-dlp_macos" {print $1}' "$ROOT/Vendor/yt-dlp-SHA2-256SUMS")"; GOT="$(shasum -a 256 "$YTDLP" | awk '{print $1}')"
+[ -n "$WANT" ] && [ "$WANT" = "$GOT" ] || { echo "Vendor/yt-dlp does not match the published checksum" >&2; exit 1; }
+cp "$YTDLP" "$APP/Contents/Helpers/yt-dlp"; chmod 755 "$APP/Contents/Helpers/yt-dlp"
 
 LIB="$BIN/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
 [ -s "$LIB" ] || LIB="$(find "$BIN/" -name '*.metallib' -type f | head -1)"
@@ -54,6 +60,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint "$APP/Contents/Info.plist"
 
+codesign --force --sign - --identifier com.nuzeva.ytdlp "$APP/Contents/Helpers/yt-dlp"
 codesign --force --sign - --identifier com.nuzeva.worker "$APP/Contents/MacOS/NuzevaMLXWorker"
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict "$APP"

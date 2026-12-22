@@ -51,9 +51,32 @@ public enum TranscriptNotes {
 
 /// Channel sync uses yt-dlp if you have it. Nuzeva does not install it.
 public enum YtDlp {
+    /// The yt-dlp bundled inside Nuzeva.app (Contents/Helpers/yt-dlp), found from this executable wherever it runs:
+    /// the windowed app, headless serve, or the Helpers/nuzeva CLI link, including over SSH with a minimal PATH.
+    public static func bundled() -> URL? {
+        var starts: [URL] = []
+        if let x = Bundle.main.executableURL { starts.append(x.resolvingSymlinksInPath()) }
+        let arg0 = CommandLine.arguments.first ?? ""
+        if arg0.contains("/") { starts.append(URL(fileURLWithPath: arg0).resolvingSymlinksInPath()) }
+        if let b = Bundle.main.bundleURL as URL?, b.pathExtension == "app" { starts.append(b.appendingPathComponent("Contents/MacOS/Nuzeva")) }
+        for s in starts {
+            var dir = s.deletingLastPathComponent()
+            for _ in 0..<4 {
+                for rel in ["Helpers/yt-dlp", "Contents/Helpers/yt-dlp"] {
+                    let c = dir.appendingPathComponent(rel)
+                    if FileManager.default.isExecutableFile(atPath: c.path) { return c }
+                }
+                let up = dir.deletingLastPathComponent(); if up.path == dir.path { break }; dir = up
+            }
+        }
+        return nil
+    }
+    /// NUZEVA_YTDLP if it points at a working tool, then the copy bundled in the app, then the usual install locations.
     public static func find() -> URL? {
         let h = FileManager.default.homeDirectoryForCurrentUser.path
-        return [ProcessInfo.processInfo.environment["NUZEVA_YTDLP"] ?? "", "/opt/homebrew/bin/yt-dlp", "\(h)/.local/bin/yt-dlp", "/usr/local/bin/yt-dlp", "\(h)/bin/yt-dlp"].filter { !$0.isEmpty }.map { URL(fileURLWithPath: $0) }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+        if let e = ProcessInfo.processInfo.environment["NUZEVA_YTDLP"], !e.isEmpty, FileManager.default.isExecutableFile(atPath: e) { return URL(fileURLWithPath: e) }
+        if let b = bundled() { return b }
+        return ["/opt/homebrew/bin/yt-dlp", "\(h)/.local/bin/yt-dlp", "/usr/local/bin/yt-dlp", "\(h)/bin/yt-dlp"].filter { !$0.isEmpty }.map { URL(fileURLWithPath: $0) }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
     public struct Video: Sendable { public let id: String, title: String, channel: String, published: String, duration: Int, lines: [TranscriptLine], auto: Bool }
     public static func fetch(_ url: String, newest: Int = 5, tool: URL, skip: Set<String>) async throws -> [Video] {
