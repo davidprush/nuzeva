@@ -1,0 +1,102 @@
+import Foundation
+import Accelerate
+import NuzevaCore
+import NuzevaStore
+
+public struct SearchHit: Sendable, Identifiable, Equatable, Codable {
+    public var id: String { path }
+    public var path: String, title: String, snippet: String, score: Double, byMeaning: Bool
+}
+
+/// Word search plus saved meaning vectors. Lives on this Mac only and can be rebuilt at any time. Secret notes never enter it.
+public final class SearchIndex: @unchecked Sendable {
+    private let db: SQLite
+    private let lock = NSLock()
+    private var vectors: [String: [Float]] = [:]
+    public private(set) var vectorModel = ""
+
+    public init(_ url: URL) throws {
+        db = try SQLite(url)
+        try db.run("PRAGMA journal_mode=WAL")
+        try db.run("CREATE TABLE IF NOT EXISTS seen(path TEXT PRIMARY KEY, sha TEXT NOT NULL)")
+        try db.run("CREATE VIRTUAL TABLE IF NOT EXISTS notes USING fts5(path UNINDEXED, title, tags, body, tokenize='porter unicode61')")
+        try db.run("CREATE TABLE IF NOT EXISTS vec(path TEXT, sha TEXT, model TEXT, v BLOB, PRIMARY KEY(path, model))")
+    }
+
+    public func update(_ index: BrainIndex) throws {
+        let have = Dictionary(uniqueKeysWithValues: try db.run("SELECT path, sha FROM seen").map { ($0.text("path"), $0.text("sha")) })
+        let want = index.notes.filter { $0.value.privacy != .secret }
+        try db.transaction {
+            for p in have.keys where want[p] == nil { try drop(p) }
+            for (p, n) in want where have[p] != n.sha {
+                try db.run("DELETE FROM notes WHERE path=?", [.text(p)])
+                try db.run("INSERT INTO notes(path,title,tags,body) VALUES(?,?,?,?)", [.text(p), .text(n.title), .text(n.tags.joined(separator: " ")), .text(n.body)])
+                try db.run("INSERT OR REPLACE INTO seen VALUES(?,?)", [.text(p), .text(n.sha)])
+            }
+        }
+        lock.withLock { for p in vectors.keys where want[p] == nil { vectors[p] = nil } }
+    }
+    private func drop(_ p: String) throws { for t in ["notes", "seen", "vec"] { try db.run("DELETE FROM \(t) WHERE path=?", [.text(p)]) } }
+    public func count() -> Int { (try? db.run("SELECT count(*) n FROM seen").first?.int("n")) ?? 0 }
+
+    static let common: Set<String> = Set("a an and are as at be by can did do does for from how i in is it me my of on or so that the this to was were what when where which who why will with you your about tell not has have had would could should".split(separator: " ").map(String.init))
+    public static func terms(_ q: String) -> [String] {
+        let all = q.lowercased().matches(#"[\p{L}\p{N}]+"#).map { $0[0] }
+        let key = all.filter { !common.contains($0) }
+        return key.isEmpty ? all : key
+    }
+    public func words(_ q: String, limit: Int = 30) -> [SearchHit] {
+        let t = Self.terms(q)
+        guard !t.isEmpty else { return [] }
+        func go(_ join: String) -> [SearchHit] {
+            let m = t.enumerated().map { "\"\($1)\"" + ($0 == t.count - 1 ? "*" : "") }.joined(separator: join)
+            let rows = (try? db.run("SELECT path, title, snippet(notes,3,'','','…',16) s, bm25(notes,0,10,5,1) r FROM notes WHERE notes MATCH ? ORDER BY r LIMIT ?", [.text(m), .int(Int64(limit))])) ?? []
+            return rows.map { SearchHit(path: $0.text("path"), title: $0.text("title"), snippet: Markdown.plain($0.text("s")), score: -$0.real("r"), byMeaning: false) }
+        }
+        let strict = go(" AND ")
+        if strict.count >= 5 || t.count == 1 { return strict }
+        let have = Set(strict.map(\.path))
+        return strict + go(" OR ").filter { !have.contains($0.path) }.prefix(limit - strict.count)
+    }
+
+    // Meaning vectors
+    public func loadVectors(model: String) {
+        let rows = (try? db.run("SELECT v.path p, v.v v FROM vec v JOIN seen s ON s.path=v.path AND s.sha=v.sha WHERE v.model=?", [.text(model)])) ?? []
+        let map = Dictionary(uniqueKeysWithValues: rows.map { ($0.text("p"), $0.blob("v").withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }) })
+        lock.withLock { vectors = map; vectorModel = model }
+    }
+    public func needingVectors(_ index: BrainIndex, model: String) -> [Note] {
+        let have = Dictionary(uniqueKeysWithValues: ((try? db.run("SELECT path, sha FROM vec WHERE model=?", [.text(model)])) ?? []).map { ($0.text("path"), $0.text("sha")) })
+        return index.notes.values.filter { $0.privacy != .secret && have[$0.path] != $0.sha && !$0.body.trimmed.isEmpty }.sorted { $0.updated > $1.updated }
+    }
+    public func store(_ list: [(note: Note, vector: [Float])], model: String) throws {
+        try db.transaction { for (n, v) in list { try db.run("INSERT OR REPLACE INTO vec VALUES(?,?,?,?)", [.text(n.path), .text(n.sha), .text(model), .blob(v.withUnsafeBytes { Data($0) })]) } }
+        lock.withLock { if vectorModel != model { vectors = [:]; vectorModel = model }; for (n, v) in list { vectors[n.path] = v } }
+    }
+    public var vectorCount: Int { lock.withLock { vectors.count } }
+    static func dot(_ a: [Float], _ b: [Float]) -> Float { a.count == b.count && !a.isEmpty ? vDSP.dot(a, b) : 0 }
+    public func nearest(_ v: [Float], limit: Int, minimum: Float = 0.25, skip: Set<String> = []) -> [(path: String, score: Float)] {
+        lock.withLock { vectors }.compactMap { p, x in let s = Self.dot(v, x); return s >= minimum && !skip.contains(p) ? (p, s) : nil }.sorted { $0.1 > $1.1 }.prefix(limit).map { ($0.0, $0.1) }
+    }
+    public func vector(_ path: String) -> [Float]? { lock.withLock { vectors[path] } }
+    /// Close pairs that are not linked yet, best first.
+    public func suggestedPairs(_ index: BrainIndex, minimum: Float = 0.6, limit: Int = 60) -> [(String, String, Float)] {
+        let v = lock.withLock { vectors }.filter { index.notes[$0.key]?.isTranscript == false }
+        let keys = v.keys.sorted().prefix(3000).map { $0 }
+        var out: [(String, String, Float)] = []
+        for i in keys.indices { let linked = Set(index.neighbours(keys[i])); for j in keys.indices where j > i { let s = Self.dot(v[keys[i]]!, v[keys[j]]!); if s >= minimum, !linked.contains(keys[j]) { out.append((keys[i], keys[j], s)) } } }
+        return Array(out.sorted { $0.2 > $1.2 }.prefix(limit))
+    }
+    /// Blends both lists by rank, so neither scale matters.
+    public func blend(_ q: String, vector: [Float]?, index: BrainIndex, limit: Int = 20) -> [SearchHit] {
+        let w = words(q, limit: 40)
+        guard let vector else { return Array(w.prefix(limit)) }
+        var score: [String: Double] = [:], hit: [String: SearchHit] = [:]
+        for (i, h) in w.enumerated() { score[h.path, default: 0] += 1 / Double(30 + i); hit[h.path] = h }
+        for (i, n) in nearest(vector, limit: 40).enumerated() {
+            score[n.path, default: 0] += 1 / Double(30 + i)
+            if hit[n.path] == nil, let note = index.notes[n.path] { hit[n.path] = SearchHit(path: n.path, title: note.title, snippet: note.excerpt, score: Double(n.score), byMeaning: true) }
+        }
+        return score.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(limit).compactMap { hit[$0.key] }
+    }
+}
