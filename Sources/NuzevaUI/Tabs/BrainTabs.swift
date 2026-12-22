@@ -51,7 +51,7 @@ struct BrainTab: View {
         Flow { Pill(n.folder.isEmpty ? "Root" : n.folder.replacing(pattern: #"^\d+ "#, with: ""), C.blue); ForEach(n.tags.prefix(8), id: \.self) { t in Button { nav.tag = t } label: { Pill("#\(t)", C.purple) }.buttonStyle(.plain) }; Menu { ForEach(Privacy.allCases, id: \.self) { p in Button(p.rawValue) { front { $0.set("privacy", p.rawValue) } } } } label: { Pill("Privacy: \(n.privacy.rawValue)", n.privacy == .secret ? C.red : C.green) }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize(); if n.needsLook { Pill("Header needs a look", C.amber) } }
         HStack(spacing: 8) {
             if mode != "read" { Editor(text: Binding(get: { draft }, set: { if $0 != draft { draft = $0; dirty = draft != loaded; later() } })) { save(n.path) }.background(C.tile).overlay(Rectangle().strokeBorder(C.border)) }
-            if mode != "edit" { ScrollView { NoteBody(path: n.path, text: draft).padding(.trailing, 8) } }
+            if mode != "edit" { BarScroll { NoteBody(path: n.path, text: draft).padding(.trailing, 8) } }
         }.frame(maxHeight: .infinity)
     } }
     @ViewBuilder func menu(_ n: Note) -> some View {

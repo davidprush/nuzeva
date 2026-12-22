@@ -1,4 +1,5 @@
 import XCTest
+import Network
 import NuzevaLink
 
 final class Node { let store: DataStore, link: NodeLink
@@ -73,5 +74,17 @@ final class LinkTests: XCTestCase {
         let p = try await node("P"), c = try await node("C"); try await pair(c, p); await p.link.unlink(c.link.me.id); _ = try p.store.save("private", to: "00 Inbox/after.md", expected: nil)
         await c.link.syncNow(); await c.link.syncNow(); XCTAssertFalse(c.store.vault.exists("00 Inbox/after.md"))
     }
+    func testSilenceIsExplained() async throws {
+        let c = try await node("Quiet"); c.link.reachesNetwork = { false }
+        // A listener that accepts and never speaks TLS: the connection opens and stays silent, as it does before Allow is pressed.
+        let mute = try NWListener(using: .tcp, on: .any), held = Held(); mute.newConnectionHandler = { k in held.add(k); k.start(queue: .global()) }; mute.start(queue: .global()); defer { mute.cancel() }
+        for _ in 0..<50 where (mute.port?.rawValue ?? 0) == 0 { try await Task.sleep(nanoseconds: 50_000_000) }
+        let port = mute.port!.rawValue
+        do { try await c.link.join(nil, address: "127.0.0.1", port: port, code: "123456"); XCTFail("joined") } catch { XCTAssertTrue(error.localizedDescription.contains("Press Allow"), error.localizedDescription) }
+        c.link.reachesNetwork = { true }
+        do { try await c.link.join(nil, address: "127.0.0.1", port: port, code: "123456"); XCTFail("joined") } catch { XCTAssertTrue(error.localizedDescription.hasPrefix("No answer in 3 s."), error.localizedDescription) }
+    }
     func testInterfaceNames() { XCTAssertEqual(Interfaces.classify(bsd: "bridge0", label: "Thunderbolt Bridge", type: "Bridge"), .thunderbolt); XCTAssertLessThan(LinkKind.thunderbolt, LinkKind.wifi); XCTAssertFalse(Interfaces.addresses().isEmpty) }
 }
+
+final class Held: @unchecked Sendable { private let l = NSLock(); private var a: [NWConnection] = []; func add(_ c: NWConnection) { l.withLock { a.append(c) } } }

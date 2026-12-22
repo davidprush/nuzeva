@@ -10,6 +10,9 @@ public struct LinkMessage: Sendable {
     public init(_ op: String, _ args: JSON = .object([:]), body: Data = Data()) { self.op = op; self.args = args; self.body = body }
 }
 
+/// The other end never finished connecting. macOS gives the same silence while its local network question is unanswered, so the caller checks for that.
+struct LinkTimeout: Error { var seconds: Double, online: Bool; var plain: NuzevaError { NuzevaError("No answer in \(Int(seconds.rounded(.up))) s. Check that Nuzeva is open on the other Mac and that its firewall lets Nuzeva in.") } }
+
 /// One TLS 1.3 connection carrying framed requests. Both ends show a certificate; the caller decides whether to trust it.
 public final class Channel: @unchecked Sendable {
     let conn: NWConnection
@@ -36,7 +39,7 @@ public final class Channel: @unchecked Sendable {
         return p
     }
 
-    static let needsAllow = "macOS is not letting Nuzeva reach your network yet. Press Allow when macOS asks, or turn Nuzeva on in System Settings, Privacy & Security, Local Network. No password is needed."
+    static let needsAllow = "macOS is not letting Nuzeva reach your network yet. Press Allow when macOS asks, or turn Nuzeva on in System Settings, Privacy & Security, Local Network. Then try again. No password is needed."
     func open(timeout: Double) async throws {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             let once = Once()
@@ -50,7 +53,7 @@ public final class Channel: @unchecked Sendable {
                 _ = conn
             }
             conn.start(queue: Self.queue)
-            Self.queue.asyncAfter(deadline: .now() + timeout) { [conn] in once.run { let no = conn.currentPath?.unsatisfiedReason == .localNetworkDenied; conn.cancel(); c.resume(throwing: NuzevaError(no ? Self.needsAllow : "No answer in \(Int(timeout.rounded(.up))) s.")) } }
+            Self.queue.asyncAfter(deadline: .now() + timeout) { [conn] in once.run { let path = conn.currentPath, no = path?.unsatisfiedReason == .localNetworkDenied; conn.cancel(); c.resume(throwing: no ? NuzevaError(Self.needsAllow) : LinkTimeout(seconds: timeout, online: path?.status == .satisfied) as Error) } }
         }
         guard let m = conn.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata else { conn.cancel(); throw NuzevaError("The connection is not encrypted.") }
         var fp = ""

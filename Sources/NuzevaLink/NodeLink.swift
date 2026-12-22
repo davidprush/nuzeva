@@ -22,7 +22,7 @@ public final class NodeLink: @unchecked Sendable {
     public private(set) var port: UInt16
     let lock = NSRecursiveLock()
     var listener: NWListener?, browser: NWBrowser?
-    var found: [String: NearbyMac] = [:]
+    var found: [String: NearbyMac] = [:], seesSelf = false
     var frozenUntil = Date.distantPast, frozenFor = ""
     var client: SyncClient!
     var tasks: [Task<Void, Never>] = []
@@ -36,6 +36,15 @@ public final class NodeLink: @unchecked Sendable {
     public var onStatus: (@Sendable () -> Void)?
     /// Answers requests that belong to other modules: news, library search, the Primary's model.
     public var onRequest: (@Sendable (LinkMessage) async throws -> LinkMessage?)?
+
+    /// False while macOS keeps this app off the local network. Tests replace it.
+    public lazy var reachesNetwork: @Sendable () async -> Bool = { [weak self, id = me.id] in
+        guard let self, self.listener != nil else { return true }
+        // The browser that is already running answers this. A second one is opened only when there is none.
+        guard self.browser != nil else { return await NodeLink.seesOwnAdvert(id) }
+        for _ in 0..<20 { if self.lock.withLock({ self.seesSelf }) { return true }; try? await Task.sleep(nanoseconds: 100_000_000) }
+        return false
+    }
 
     public init(paths: AppPaths, store: DataStore, name: String? = nil, port: UInt16 = Nuzeva.port, headless: Bool = false) throws {
         self.paths = paths; self.store = store; self.port = port; self.headless = headless
@@ -133,8 +142,9 @@ public final class NodeLink: @unchecked Sendable {
         let b = NWBrowser(for: .bonjourWithTXTRecord(type: Nuzeva.bonjourType, domain: nil), using: NWParameters())
         b.browseResultsChangedHandler = { [weak self] results, _ in
             guard let self else { return }
+            let own = Self.has(self.me.id, in: results)
             let next = Dictionary(Self.read(results, except: self.me.id).map { ($0.id, $0) }) { a, _ in a }
-            self.lock.withLock { self.found = next }
+            self.lock.withLock { self.found = next; self.seesSelf = own }
             self.onStatus?()
         }
         b.start(queue: Channel.queue); browser = b
@@ -146,6 +156,7 @@ public final class NodeLink: @unchecked Sendable {
         b.browseResultsChangedHandler = { results, _ in f(read(results, except: "")) }
         b.start(queue: Channel.queue); return Stopper { b.cancel() }
     }
+    static func has(_ id: String, in r: Set<NWBrowser.Result>) -> Bool { r.contains { if case .bonjour(let t) = $0.metadata { return t["id"] == id }; return false } }
     static func read(_ results: Set<NWBrowser.Result>, except me: String) -> [NearbyMac] {
         let kinds = Interfaces.kinds()
         return results.compactMap { r in
@@ -173,7 +184,18 @@ public final class NodeLink: @unchecked Sendable {
                 return ch
             } catch { ch.close(); last = error }
         }
+        if let t = last as? LinkTimeout { let ok = t.online ? await reachesNetwork() : true; throw ok ? t.plain : NuzevaError(Channel.needsAllow) }
         throw last
+    }
+    /// macOS has no way to ask whether the local network question was answered: until it is, connections look healthy and stay silent.
+    /// It also hides every Bonjour result, even this Mac's own advert. So if this Mac cannot see itself, the permission is missing.
+    static func seesOwnAdvert(_ id: String, wait: Double = 2) async -> Bool {
+        await withCheckedContinuation { c in
+            let once = Once(), b = NWBrowser(for: .bonjourWithTXTRecord(type: Nuzeva.bonjourType, domain: nil), using: NWParameters())
+            let end: @Sendable (Bool) -> Void = { ok in once.run { b.cancel(); c.resume(returning: ok) } }
+            b.browseResultsChangedHandler = { r, _ in if has(id, in: r) { end(true) } }
+            b.start(queue: Channel.queue); Channel.queue.asyncAfter(deadline: .now() + wait) { end(false) }
+        }
     }
 
     /// Joins the fleet of the Mac that shows the code. This Mac becomes its client.

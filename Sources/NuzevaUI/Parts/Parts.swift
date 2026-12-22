@@ -67,7 +67,31 @@ struct Label2: View { let t: String; init(_ t: String) { self.t = t }; var body:
 struct Empty: View { let title: String; var text = ""; init(_ t: String, _ x: String = "") { title = t; text = x }
     var body: some View { VStack(spacing: 5) { Text(title).font(.ui(12.5, .medium)).foregroundStyle(C.sub); if !text.isEmpty { Text(text).font(.ui(11.5)).foregroundStyle(C.faint).multilineTextAlignment(.center) } }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity) } }
 struct Small: View { let t: String; var c = C.faint; init(_ t: String, _ c: Color = C.faint) { self.t = t; self.c = c }; var body: some View { Text(t).font(.ui(11)).foregroundStyle(c).fixedSize(horizontal: false, vertical: true) } }
-struct Scroll<V: View>: View { let v: V; init(@ViewBuilder _ f: () -> V) { v = f() }; var body: some View { ScrollView { LazyVStack(alignment: .leading, spacing: 0) { v }.frame(maxWidth: .infinity, alignment: .leading) }.scrollIndicators(.automatic) } }
+struct Scroll<V: View>: View { let v: V; init(@ViewBuilder _ f: () -> V) { v = f() }; var body: some View { BarScroll { LazyVStack(alignment: .leading, spacing: 0) { v }.frame(maxWidth: .infinity, alignment: .leading) } } }
+
+/// A scroll view whose bar is always visible when something is hidden. macOS hides its own bars until you scroll.
+/// With footer, a button below the content also says that there is more, and goes there.
+struct BarScroll<V: View>: View {
+    struct Size3: Equatable { var y: CGFloat = 0, view: CGFloat = 0, all: CGFloat = 0; var over: Bool { all > view + 2 }; var atEnd: Bool { y + view >= all - 4 } }
+    let footer: Bool, v: V; init(footer: Bool = false, @ViewBuilder _ f: () -> V) { self.footer = footer; v = f() }
+    @State private var pos = ScrollPosition(edge: .top); @State private var m = Size3(); @State private var from: CGFloat?
+    static var startAtEnd: Bool { ProcessInfo.processInfo.environment["NUZEVA_SCROLL"] == "end" }
+    var body: some View { VStack(spacing: 5) {
+        ScrollView { v.padding(.trailing, footer ? 9 : 0) }.scrollIndicators(.hidden).scrollPosition($pos)
+            .onScrollGeometryChange(for: Size3.self, of: { Size3(y: $0.contentOffset.y, view: $0.containerSize.height, all: $0.contentSize.height) }) { _, n in m = n }
+            .overlay(alignment: .topTrailing) { if m.over { bar } }
+        if footer { Button { withAnimation(.easeOut(duration: 0.2)) { if m.atEnd { pos.scrollTo(edge: .top) } else { pos.scrollTo(y: min(m.y + m.view * 0.85, m.all - m.view)) } } } label: {
+            HStack(spacing: 6) { Image(systemName: m.atEnd ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .bold)); Text(m.atEnd ? "BACK TO TOP" : "MORE BELOW").font(.mono(9.5, .medium)) }
+                .foregroundStyle(C.blue).frame(maxWidth: .infinity).frame(height: 20).background(C.tile).overlay(Rectangle().strokeBorder(C.border)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(m.atEnd ? "Back to the top of this column" : "Show more of this column") }
+    }.task { if footer, Self.startAtEnd { try? await Task.sleep(nanoseconds: 1_500_000_000); pos.scrollTo(edge: .bottom) } } }
+    var bar: some View {
+        let h = max(26, m.view * m.view / max(1, m.all)), room = max(1, m.view - h), y = min(room, max(0, room * m.y / max(1, m.all - m.view)))
+        return ZStack(alignment: .topTrailing) { Rectangle().fill(C.border.opacity(0.45)).frame(width: 4, height: m.view)
+            Rectangle().fill(C.sub).frame(width: 4, height: h).offset(y: y) }
+            .frame(width: 8, alignment: .trailing).contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 1).onChanged { g in let s = from ?? m.y; from = s; pos.scrollTo(y: min(m.all - m.view, max(0, s + g.translation.height / room * (m.all - m.view)))) }.onEnded { _ in from = nil }).accessibilityHidden(true)
+    }
+}
 
 struct Field: View {
     let hint: String; @Binding var text: String; var mono = false, secure = false; var submit: () -> Void = {}
@@ -112,7 +136,8 @@ struct Stack: View {
     let parts: [Part]; init(_ p: [Part]) { parts = p }
     var body: some View { GeometryReader { g in
         let k = Theme.scale, base = parts.reduce(0) { $0 + $1.min * k } + 8 * CGFloat(max(0, parts.count - 1)), extra = max(0, g.size.height - base), w = max(0.01, parts.reduce(0) { $0 + $1.weight })
-        ScrollView { VStack(spacing: 8) { ForEach(parts.indices, id: \.self) { i in parts[i].view.frame(height: parts[i].min * k + extra * parts[i].weight / w) } } }.scrollDisabled(base <= g.size.height + 1).scrollIndicators(base <= g.size.height + 1 ? .hidden : .automatic)
+        let list = VStack(spacing: 8) { ForEach(parts.indices, id: \.self) { i in parts[i].view.frame(height: parts[i].min * k + extra * parts[i].weight / w) } }
+        if base <= g.size.height + 1 { list } else { BarScroll(footer: true) { list } }
     } }
 }
 func sevColor(_ i: Int) -> Color { i >= 3 ? C.red : i == 2 ? C.amber : C.green }
