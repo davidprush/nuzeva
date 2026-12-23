@@ -151,6 +151,7 @@ The DMG is large (about 266 MB for build 19) because it carries the yt-dlp execu
 
     .
     ├── README.md                 This file
+    ├── LICENSE                   MIT license for Nuzeva's own code
     ├── NOTICE.md                 Third-party software, assets, licenses and attributions
     ├── LICENSES/                 License texts of the Swift packages and of MLX and its bundled components
     │   ├── swift/
