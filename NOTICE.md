@@ -2,7 +2,7 @@
 
 This file lists the software and assets that Nuzeva bundles, links or ships with, and the license of each. The license texts are in this repository, at the paths given below.
 
-Nuzeva's own code has no license file yet, because its license has not been chosen. See "License" in [README.md](README.md). The licenses below apply only to the components they name.
+Nuzeva's own code is under the MIT License, in [LICENSE](LICENSE). The licenses below apply only to the components they name, and each of those inherited licenses stays in force.
 
 Versions of the Swift packages are those pinned in `Package.resolved`. Each license text was copied from the package checkout at that pinned revision.
 

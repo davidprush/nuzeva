@@ -185,7 +185,7 @@ The DMG is large (about 266 MB for build 19) because it carries the yt-dlp execu
     │   └── licenses/             yt-dlp license notices and corresponding source archives
     └── scripts/                  Build, checks and fixtures
 
-There is no top-level `LICENSE` file yet, because the license for Nuzeva's own code has not been chosen. See [License](#license).
+`LICENSE` is the MIT license for Nuzeva's own code. See [License](#license).
 
 ## Modules
 
@@ -234,7 +234,7 @@ The products are `NuzevaApp` and `NuzevaMLXWorker`.
 
 ## License
 
-**The license for Nuzeva's own code has not been chosen yet, so this repository has no top-level `LICENSE` file.** Until the owner adds one, no license is granted for Nuzeva's own code. The third-party components keep their own licenses, listed in [NOTICE.md](NOTICE.md).
+Nuzeva's own code is under the MIT License. The full text is in [LICENSE](LICENSE). The third-party components keep their own licenses, listed in [NOTICE.md](NOTICE.md).
 
 The bundled yt-dlp executable is a separate program under GPLv3+. Nuzeva runs it as a helper process and does not link against it, so it is distributed alongside Nuzeva as an aggregate and does not change the license of Nuzeva's own code.
 

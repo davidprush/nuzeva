@@ -9,4 +9,4 @@ Copies of the license and notice files of the Swift packages Nuzeva resolves, an
 
 The yt-dlp notices and corresponding source are kept in [`Vendor/licenses/`](../Vendor/licenses/), as described in [`Vendor/README.md`](../Vendor/README.md).
 
-Nuzeva's own code has no license file yet. See "License" in [README.md](../README.md).
+Nuzeva's own code is under the MIT License, in [LICENSE](../LICENSE).
