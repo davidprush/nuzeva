@@ -136,6 +136,7 @@ struct AcknowledgementsPanel: View {
 struct LicensesSheet: View {
     let close: () -> Void
     @State private var pick = "GPL-3.0.txt"
+    @State private var fit = LicensesSheet.fitHeight
     var body: some View { VStack(alignment: .leading, spacing: 8) {
         HStack { Text("Licenses and source").font(.ui(15, .semibold)).foregroundStyle(C.text); Spacer(); Btn("Close") { close() }.keyboardShortcut(.cancelAction) }
         Small("yt-dlp 2026.12.12 standalone macOS executable: GNU GPL version 3 or later. yt-dlp's own source code: Unlicense.", C.sub)
@@ -147,10 +148,23 @@ struct LicensesSheet: View {
                 Text("SOURCE ARCHIVES (\(src.count))").font(.mono(9.5, .medium)).foregroundStyle(C.faint).padding(.top, 4)
                 ForEach(src, id: \.self) { n in row(f, "source/" + n, "") }
             }.frame(maxWidth: .infinity, alignment: .leading) }.frame(height: 170).background(C.tile.opacity(0.5))
-            HStack { ForEach(["GPL-3.0.txt", "yt-dlp-LICENSE-Unlicense.txt", "SOURCE-OFFER.txt", "SOURCES.txt", "yt-dlp-THIRD_PARTY_LICENSES.txt"], id: \.self) { n in Btn(n.replacingOccurrences(of: ".txt", with: ""), pick == n ? .main : .plain) { pick = n } } }
+            // Wraps onto a second line when the sheet is narrow. A plain HStack of these fixed-size buttons is wider than
+            // the sheet, which made the whole sheet content wider than the sheet and cut off on the left and right.
+            Flow(gap: 6) { ForEach(["GPL-3.0.txt", "yt-dlp-LICENSE-Unlicense.txt", "SOURCE-OFFER.txt", "SOURCES.txt", "yt-dlp-THIRD_PARTY_LICENSES.txt"], id: \.self) { n in Btn(n.replacingOccurrences(of: ".txt", with: ""), pick == n ? .main : .plain) { pick = n } } }.frame(maxWidth: .infinity, alignment: .leading)
             ScrollView { Text(Self.read(f.appendingPathComponent(pick))).font(.mono(10)).foregroundStyle(C.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(6) }.background(C.tile).overlay(Rectangle().strokeBorder(C.border))
         } else { Small("The license folder was not found in this copy of Nuzeva.", C.amber); Spacer() }
-    }.padding(14).frame(minWidth: 560, idealWidth: 720, minHeight: 420, idealHeight: 600).background(C.panel) }
+    }.padding(14).frame(minWidth: 560, idealWidth: 720, minHeight: 320, idealHeight: fit, maxHeight: fit).background(C.panel)
+        // The window can be resized after the sheet opens (NUZEVA_SIZE resizes it 0.6 s after launch), so follow resizes.
+        .onAppear { fit = Self.fitHeight }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResizeNotification)) { _ in fit = Self.fitHeight }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEndLiveResizeNotification)) { _ in fit = Self.fitHeight } }
+    /// A sheet taller than its window is cut off at the bottom (at 900x600 the 600-high sheet ran past the window).
+    /// Keep it inside the window's content height; the license text area scrolls.
+    static var fitHeight: CGFloat {
+        let w = NSApp.windows.first { $0.title == "Nuzeva" && $0.isVisible } ?? NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && $0.canBecomeMain }
+        guard let h = w?.contentLayoutRect.height, h > 0 else { return 600 }
+        return max(320, min(600, h - 80))
+    }
     func row(_ f: URL, _ n: String, _ d: String) -> some View { let ok = FileManager.default.fileExists(atPath: f.appendingPathComponent(n).path)
         return HStack(spacing: 8) { Image(systemName: ok ? "checkmark.circle" : "xmark.circle").foregroundStyle(ok ? C.green : C.red).font(.ui(11)); Text(n).font(.mono(10.5)).foregroundStyle(C.text); if !d.isEmpty { Text(d).font(.ui(11)).foregroundStyle(C.faint).lineLimit(1) }; Spacer(minLength: 0) }.padding(.horizontal, 4) }
     static func read(_ u: URL) -> String { guard let d = try? Data(contentsOf: u) else { return "Could not read \(u.lastPathComponent)." }; let s = String(decoding: d, as: UTF8.self); return s.count > 60000 ? String(s.prefix(60000)) + "\n\u{2026} (open the file to read the rest)" : s }
