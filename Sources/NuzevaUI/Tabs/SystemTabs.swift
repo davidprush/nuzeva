@@ -113,11 +113,10 @@ enum Licenses {
         ("GPL-3.0.txt", "GNU General Public License version 3"),
         ("yt-dlp-LICENSE-Unlicense.txt", "yt-dlp's own license (Unlicense)"),
         ("yt-dlp-THIRD_PARTY_LICENSES.txt", "Licenses of components bundled in yt-dlp"),
-        ("SOURCE-OFFER.txt", "Corresponding source and written offer"),
-        ("source/yt-dlp-2026.12.12.tar.gz", "yt-dlp 2026.12.12 source"),
-        ("source/Python-3.15.2.tar.xz", "CPython 3.15.2 source"),
-        ("source/pyinstaller-6.22.3.tar.gz", "PyInstaller 6.22.3 source"),
-        ("source/mutagen-1.48.1.tar.gz", "mutagen 1.48.1 source")]
+        ("SOURCE-OFFER.txt", "Corresponding source for the bundled executable"),
+        ("SOURCES.txt", "Inventory of the source archives: versions, SHA-256, upstream URLs")]
+    /// The source archives actually in the folder, so the list always matches what ships.
+    static func sources(_ f: URL) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: f.appendingPathComponent("source").path)) ?? []).filter { !$0.hasPrefix(".") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
 }
 
 /// Settings: names the bundled yt-dlp, its license, and where the notices and source are.
@@ -142,10 +141,17 @@ struct LicensesSheet: View {
         Small("yt-dlp 2026.12.12 standalone macOS executable: GNU GPL version 3 or later. yt-dlp's own source code: Unlicense.", C.sub)
         if let f = Licenses.folder {
             Text((f.path as NSString).abbreviatingWithTildeInPath).font(.mono(10.5)).foregroundStyle(C.cyan).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            ForEach(Licenses.files, id: \.0) { n, d in HStack(spacing: 8) { Image(systemName: FileManager.default.fileExists(atPath: f.appendingPathComponent(n).path) ? "checkmark.circle" : "xmark.circle").foregroundStyle(FileManager.default.fileExists(atPath: f.appendingPathComponent(n).path) ? C.green : C.red).font(.ui(11)); Text(n).font(.mono(10.5)).foregroundStyle(C.text); Text(d).font(.ui(11)).foregroundStyle(C.faint).lineLimit(1); Spacer(minLength: 0) } }
-            HStack { ForEach(["GPL-3.0.txt", "yt-dlp-LICENSE-Unlicense.txt", "SOURCE-OFFER.txt", "yt-dlp-THIRD_PARTY_LICENSES.txt"], id: \.self) { n in Btn(n.replacingOccurrences(of: ".txt", with: ""), pick == n ? .main : .plain) { pick = n } } }
+            ScrollView { VStack(alignment: .leading, spacing: 3) {
+                ForEach(Licenses.files, id: \.0) { n, d in row(f, n, d) }
+                let src = Licenses.sources(f)
+                Text("SOURCE ARCHIVES (\(src.count))").font(.mono(9.5, .medium)).foregroundStyle(C.faint).padding(.top, 4)
+                ForEach(src, id: \.self) { n in row(f, "source/" + n, "") }
+            }.frame(maxWidth: .infinity, alignment: .leading) }.frame(height: 170).background(C.tile.opacity(0.5))
+            HStack { ForEach(["GPL-3.0.txt", "yt-dlp-LICENSE-Unlicense.txt", "SOURCE-OFFER.txt", "SOURCES.txt", "yt-dlp-THIRD_PARTY_LICENSES.txt"], id: \.self) { n in Btn(n.replacingOccurrences(of: ".txt", with: ""), pick == n ? .main : .plain) { pick = n } } }
             ScrollView { Text(Self.read(f.appendingPathComponent(pick))).font(.mono(10)).foregroundStyle(C.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(6) }.background(C.tile).overlay(Rectangle().strokeBorder(C.border))
         } else { Small("The license folder was not found in this copy of Nuzeva.", C.amber); Spacer() }
     }.padding(14).frame(minWidth: 560, idealWidth: 720, minHeight: 420, idealHeight: 600).background(C.panel) }
+    func row(_ f: URL, _ n: String, _ d: String) -> some View { let ok = FileManager.default.fileExists(atPath: f.appendingPathComponent(n).path)
+        return HStack(spacing: 8) { Image(systemName: ok ? "checkmark.circle" : "xmark.circle").foregroundStyle(ok ? C.green : C.red).font(.ui(11)); Text(n).font(.mono(10.5)).foregroundStyle(C.text); if !d.isEmpty { Text(d).font(.ui(11)).foregroundStyle(C.faint).lineLimit(1) }; Spacer(minLength: 0) }.padding(.horizontal, 4) }
     static func read(_ u: URL) -> String { guard let d = try? Data(contentsOf: u) else { return "Could not read \(u.lastPathComponent)." }; let s = String(decoding: d, as: UTF8.self); return s.count > 60000 ? String(s.prefix(60000)) + "\n\u{2026} (open the file to read the rest)" : s }
 }

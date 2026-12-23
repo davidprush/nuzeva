@@ -23,10 +23,12 @@ WANT="$(awk '$2 == "yt-dlp_macos" {print $1}' "$ROOT/Vendor/yt-dlp-SHA2-256SUMS"
 cp "$YTDLP" "$APP/Contents/Helpers/yt-dlp"; chmod 755 "$APP/Contents/Helpers/yt-dlp"
 # License notices and corresponding source for the bundled yt-dlp executable (GPLv3+). See Vendor/README.md.
 LIC="$ROOT/Vendor/licenses"; DST="$APP/Contents/Resources/Licenses/yt-dlp"
-for f in GPL-3.0.txt yt-dlp-LICENSE-Unlicense.txt yt-dlp-THIRD_PARTY_LICENSES.txt SOURCE-OFFER.txt source/yt-dlp-2026.12.12.tar.gz source/Python-3.15.2.tar.xz source/pyinstaller-6.22.3.tar.gz source/mutagen-1.48.1.tar.gz; do
+for f in GPL-3.0.txt yt-dlp-LICENSE-Unlicense.txt yt-dlp-THIRD_PARTY_LICENSES.txt SOURCE-OFFER.txt SOURCES.txt $(cd "$LIC" && ls source/* | tr '\n' ' '); do
   [ -s "$LIC/$f" ] || { echo "Vendor/licenses/$f is missing" >&2; exit 1; }
 done
-mkdir -p "$DST/source"; cp "$LIC/GPL-3.0.txt" "$LIC/yt-dlp-LICENSE-Unlicense.txt" "$LIC/yt-dlp-THIRD_PARTY_LICENSES.txt" "$LIC/SOURCE-OFFER.txt" "$DST/"; cp "$LIC/source/"* "$DST/source/"
+mkdir -p "$DST/source"; cp "$LIC/GPL-3.0.txt" "$LIC/yt-dlp-LICENSE-Unlicense.txt" "$LIC/yt-dlp-THIRD_PARTY_LICENSES.txt" "$LIC/SOURCE-OFFER.txt" "$LIC/SOURCES.txt" "$DST/"; cp "$LIC/source/"* "$DST/source/"
+# Every source archive named in SOURCES.txt must be in the app.
+for f in "$LIC/source/"*; do cmp -s "$f" "$DST/source/$(basename "$f")" || { echo "License source $(basename "$f") was not copied" >&2; exit 1; }; done
 
 LIB="$BIN/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
 [ -s "$LIB" ] || LIB="$(find "$BIN/" -name '*.metallib' -type f | head -1)"

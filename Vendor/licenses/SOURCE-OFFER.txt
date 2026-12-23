@@ -11,30 +11,25 @@ GNU General Public License, version 3 or later. The license text is in GPL-3.0.t
 folder. yt-dlp's Unlicense is in yt-dlp-LICENSE-Unlicense.txt. The licenses of the bundled
 third-party components are in yt-dlp-THIRD_PARTY_LICENSES.txt.
 
-The source archives in the "source" folder next to this file are distributed with the
-executable, on the same disk image:
+The corresponding source for the executable is included in the "source" folder next to
+this file, inside Nuzeva.app (Contents/Resources/Licenses/yt-dlp/source), on the same disk
+image as the executable. SOURCES.txt lists every archive with its version, SHA-256,
+upstream URL, and how the version was determined from the unpacked executable.
 
-  source/yt-dlp-2026.12.12.tar.gz     yt-dlp 2026.12.12 source release, including the build
-                                      scripts bundle/pyinstaller.py and the pinned
-                                      requirement lists under bundle/requirements/
-  source/Python-3.15.2.tar.xz         CPython 3.15.2 (the executable reports Python 3.15.2)
-  source/pyinstaller-6.22.3.tar.gz    PyInstaller 6.22.3, including the bootloader source
-                                      (pinned in yt-dlp's bundle/requirements/pyinstaller.txt)
-  source/mutagen-1.48.1.tar.gz        mutagen 1.48.1 (GPL-2.0-or-later)
+It includes:
+  - yt-dlp 2026.12.12, from the git tag source archive, which contains the build scripts
+    bundle/pyinstaller.py, the pinned lists under bundle/requirements/,
+    .github/workflows/build.yml and devscripts/
+  - CPython 3.15.2 (including the vendored mpdecimal and expat) and the PyInstaller 6.22.3
+    source, which includes the bootloader source
+  - the Python packages bundled in the executable: mutagen, curl_cffi, PyCryptodomex,
+    brotli, cffi, pycparser, requests, urllib3, certifi, charset_normalizer, idna,
+    websockets, typing_extensions and yt-dlp-ejs
+  - the native libraries bundled in the executable: OpenSSL 3.5.9, zstd 1.5.7,
+    SQLite 3.53.4, liblzma 5.2.3, and curl-impersonate 2.3.1 with curl 8.23.0, BoringSSL,
+    nghttp2, ngtcp2, nghttp3, c-ares, zlib and brotli
 
-The executable also bundles other third-party components listed in
-yt-dlp-THIRD_PARTY_LICENSES.txt, such as OpenSSL, SQLite, zlib, libffi, curl, curl_cffi,
-requests, certifi, brotli, websockets and others. Their source is available from the
-upstream projects named in that file. yt-dlp's own notice says: "Source code for bundled
-third-party components is available from the original projects."
+On macOS the executable does not contain GNU Readline or the LGPL libraries named in
+THIRD_PARTY_LICENSES.txt; see "NOT BUNDLED" in SOURCES.txt.
 
-Written offer: for three years from the date you received this copy, the distributor of this
-copy of Nuzeva will give you, for no more than the cost of physically doing so, a complete
-machine-readable copy of the corresponding source for the bundled yt-dlp executable, on a
-medium customarily used for software interchange. Ask the person who gave you Nuzeva.
-
-Upstream sources:
-  https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12
-  https://www.python.org/downloads/release/python-3152/
-  https://github.com/pyinstaller/pyinstaller/releases/tag/v6.22.3
-  https://github.com/quodlibet/mutagen
+Nuzeva runs yt-dlp as a separate helper process.

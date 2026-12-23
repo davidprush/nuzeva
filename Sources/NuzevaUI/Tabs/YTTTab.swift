@@ -57,7 +57,8 @@ struct YTTTab: View {
                     if !rail.playlists.isEmpty { Label2("Playlists").padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 3) }
                     ForEach(rail.playlists) { railRow($0) }
                 } }.padding(4) } },
-                Stack.part(230, 1) { YTTChannelsPanel() }]) },
+                // Taller minimum so at 900x600 the Channels list shows a channel's full failure note and its Pause / Run / Remove together.
+                Stack.part(340, 1) { YTTChannelsPanel() }]) },
             Col("Transcripts", min: 260, weight: 0.7) { Panel("Transcripts", "\(rows.count)", pad: false) { VStack(spacing: 0) {
                 YTTQuickDownload { Task { await load() } }
                 Rule()
@@ -108,12 +109,16 @@ struct YTTChannelsPanel: View {
         Rule()
         if e.yttSources.isEmpty { Empty("No channels yet", "Import a Takeout CSV or add a handle.") } else { Scroll { ForEach(e.yttSources) { s in
             VStack(alignment: .leading, spacing: 3) {
-                Line(title: s.title, sub: "\(s.scope)\(s.paused ? " \u{00B7} paused" : "")\(s.lastNote.isEmpty ? "" : " \u{00B7} " + s.lastNote)", dot: s.paused ? C.amber : C.red, lines: 4)
+                // Title and status, then the full last note, which wraps without a line limit, then Pause / Run / Remove.
+                // Scrolled to the end at 900x600, the bottom of the list is the buttons, so a long failure above them
+                // (for example "Failed: ERROR: [youtube:tab] ...") stays readable and the buttons stay in view.
+                Line(title: s.title, sub: "\(s.scope)\(s.paused ? " \u{00B7} paused" : "")", dot: s.paused ? C.amber : C.red, lines: 2)
+                if !s.lastNote.isEmpty { Text(s.lastNote).font(.mono(10)).foregroundStyle(s.lastNote.hasPrefix("Failed") ? C.red : C.faint).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.horizontal, 7).padding(.bottom, 2).accessibilityLabel("Last result: \(s.lastNote)") }
                 HStack(spacing: 4) {
                     Btn(s.paused ? "Resume" : "Pause") { let p = !s.paused; e.yttChange { try await $0.setPaused(s.id, p) } }
                     Btn("Run") { Task { note = await e.yttRun(s.id).message } }.disabled(e.yttBusy)
                     Btn("Remove", .danger) { e.yttChange { try await $0.unfollow(s.id) } }
-                }.padding(.horizontal, 7).padding(.bottom, 5)
+                }.padding(.horizontal, 7).padding(.bottom, 4)
             }
             Rule() } }.padding(4) }
     } } }

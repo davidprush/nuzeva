@@ -1,4 +1,5 @@
 import XCTest
+import NuzevaMLX
 import NuzevaAdopt
 import NuzevaLink
 import NuzevaLibrary
@@ -49,9 +50,15 @@ struct StubHTTP: HTTPFetching {
     }
     func testAnswersWithoutAndWithAModel() async throws {
         let e = try await engine("A", vault: sampleVault()); await until("vault") { e.index.notes.count >= 5 && !e.indexing }
+        // Without a model: the answer comes from search, never from MLX. The chosen model is set aside for this question.
+        let chosen = e.local.answerModel; e.local.answerModel = "none"
         let c = try await e.ask("What does Thwaites say?", in: nil, scope: AskScope()), a = try XCTUnwrap(c.turns.last); XCTAssertEqual(a.role, "assistant"); XCTAssertFalse(a.sources.isEmpty)
-        guard ProcessInfo.processInfo.environment["NUZEVA_WORKER"] != nil, e.answerModel != nil else { XCTAssertFalse(a.origin.lowercased().contains("mlx")); throw XCTSkip("no model on this Mac") }
-        XCTAssertFalse(a.text.isEmpty); print("ASK [\(a.origin)] \(a.text.prefix(160))")
+        XCTAssertFalse(a.origin.lowercased().contains("mlx"), a.origin)
+        e.local.answerModel = chosen
+        // With a model: runs whenever the worker and a model are on this Mac, with or without NUZEVA_WORKER.
+        guard ModelWorker.find() != nil, e.answerModel != nil else { throw XCTSkip("no worker or model on this Mac") }
+        let c2 = try await e.ask("What does Thwaites say?", in: nil, scope: AskScope()), m = try XCTUnwrap(c2.turns.last); XCTAssertTrue(m.origin.lowercased().contains("mlx"), m.origin)
+        XCTAssertFalse(m.text.isEmpty); print("ASK [\(m.origin)] \(m.text.prefix(160))")
         let n = try await e.buildMeaning(); XCTAssertGreaterThan(n, 0); let h = await e.find("ocean getting higher"); XCTAssertFalse(h.isEmpty); print("MEANING \(n) indexed, first \(h.first?.path ?? "-")")
     }
     func testClientFollowsAndWorksAlone() async throws {

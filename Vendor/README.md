@@ -23,23 +23,24 @@ Nuzeva's own license is therefore unchanged.
 
 ## Notices and corresponding source
 
-`scripts/build_dmg.sh` copies `Vendor/licenses/` into `Nuzeva.app/Contents/Resources/Licenses/yt-dlp/`.
-The Settings tab shows an Acknowledgements panel that names yt-dlp 2026.12.12, its license and this folder,
-and can open the folder in Finder.
+`scripts/build_dmg.sh` copies `Vendor/licenses/` into `Nuzeva.app/Contents/Resources/Licenses/yt-dlp/`
+and checks that every file arrived. The Settings tab shows an Acknowledgements panel that names yt-dlp 2026.12.12,
+its license and this folder. Its "Licenses and source" sheet lists the notice files and every source archive
+that is actually in the folder.
 
 | File | Source | SHA-256 |
 | --- | --- | --- |
 | `licenses/GPL-3.0.txt` | https://www.gnu.org/licenses/gpl-3.0.txt | 3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986 |
 | `licenses/yt-dlp-LICENSE-Unlicense.txt` | https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.12.12/LICENSE | 7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c |
 | `licenses/yt-dlp-THIRD_PARTY_LICENSES.txt` | https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.12.12/THIRD_PARTY_LICENSES.txt | 510233b06ab5222b087d3384ac82ee3f369fde9991fb71e08175d88b72383584 |
-| `licenses/source/yt-dlp-2026.12.12.tar.gz` | https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.tar.gz (matches the release `SHA2-256SUMS`) | 8376e3b29d340851a8e17fe1d061dc78c9e9ff137f0e3bc21581105039acec25 |
-| `licenses/source/Python-3.15.2.tar.xz` | https://www.python.org/ftp/python/3.15.2/Python-3.15.2.tar.xz | 8b5536d280142ecf6cdfe15d12a21ba1c65e300bbf7b28a8d0cdb849575797de |
-| `licenses/source/pyinstaller-6.22.3.tar.gz` | https://pypi.org/project/pyinstaller/6.22.3/#files (matches the hash pinned in yt-dlp's `bundle/requirements/pyinstaller.txt`) | 05eb2f5615503e72939a7224d68b4aff572c6b0438ee4a17d0a4b481f399362d |
-| `licenses/source/mutagen-1.48.1.tar.gz` | https://pypi.org/project/mutagen/1.48.1/#files (matches the PyPI published SHA-256) | 8f95637ab9f6f305cec6bd1294e197debe207998e3e068596563c74f86b0a173 |
 
-Corresponding source: the source archives above ship inside the app, on the same disk image as the executable.
-They are the yt-dlp 2026.12.12 source release (which includes the `bundle/pyinstaller.py` build script and the
-pinned requirement lists), the CPython 3.15.2 source (the bundled executable reports Python 3.15.2), the
-PyInstaller 6.22.3 source (pinned by yt-dlp's macOS build requirements; it includes the bootloader source), and
-the mutagen 1.48.1 source (GPLv2+, bundled). `licenses/SOURCE-OFFER.txt` lists these and the other bundled
-third-party components, with upstream source locations, and offers the complete corresponding source.
+Corresponding source: `licenses/source/` holds the source of yt-dlp and of every other component bundled in the
+executable, and it ships inside the app on the same disk image. `licenses/SOURCES.txt` lists each archive with its
+version, SHA-256, upstream URL, and how that version was found in the unpacked executable.
+`licenses/SOURCE-OFFER.txt` describes this. There is no separate written offer, because the source itself is included.
+
+The yt-dlp source is the git tag archive
+(https://github.com/yt-dlp/yt-dlp/archive/refs/tags/2026.12.12.tar.gz,
+SHA-256 9f25064286484d81800b326fce0487eff004a2442fef15b353beb1bcdbcb4fec).
+It contains the build scripts `bundle/pyinstaller.py`, `bundle/requirements/`, `.github/workflows/build.yml`
+and `devscripts/`. The release file `yt-dlp.tar.gz` used in build 17 does not contain them, so it was replaced.

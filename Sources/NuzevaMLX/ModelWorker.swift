@@ -55,7 +55,38 @@ public actor ModelWorker {
     public init(executable: URL? = ModelWorker.find()) { self.executable = executable }
     public static func find() -> URL? {
         let e = ProcessInfo.processInfo.environment["NUZEVA_WORKER"].map { URL(fileURLWithPath: $0) }, me = Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent()
-        return [e, me?.appendingPathComponent("NuzevaMLXWorker"), me?.deletingLastPathComponent().appendingPathComponent("MacOS/NuzevaMLXWorker")].compactMap { $0 }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+        let known = [e, me?.appendingPathComponent("NuzevaMLXWorker"), me?.deletingLastPathComponent().appendingPathComponent("MacOS/NuzevaMLXWorker")].compactMap { $0 }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+        return known ?? developmentWorker(near: me)
+    }
+    private final class BundleFinder {}
+    /// Under "swift test" the test bundle sits in the SwiftPM products folder (.build/debug or .build/out/Products/Debug),
+    /// next to the NuzevaMLXWorker built with it. Look there, and in the sibling Debug/Release products folders, so a plain
+    /// "swift test" finds the worker. Only folders that hold a Nuzeva test bundle or NuzevaApp are searched, so an installed
+    /// app never picks up an unrelated program.
+    static func developmentWorker(near me: URL?) -> URL? {
+        var starts: [URL] = []
+        if let me { starts.append(me) }
+        let arg0 = CommandLine.arguments.first ?? ""
+        if arg0.contains("/") { starts.append(URL(fileURLWithPath: arg0).resolvingSymlinksInPath().deletingLastPathComponent()) }
+        // Under "swift test" the process is Xcode's test agent, so the test bundle is found among the loaded bundles.
+        for b in Bundle.allBundles where b.bundlePath.hasSuffix(".xctest") { starts.append(b.bundleURL.resolvingSymlinksInPath().deletingLastPathComponent()) }
+        // Or from the compiled test code itself.
+        starts.append(Bundle(for: BundleFinder.self).bundleURL.resolvingSymlinksInPath().deletingLastPathComponent())
+        let fm = FileManager.default
+        for s in starts {
+            var dir = s
+            for _ in 0..<5 {
+                let names = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+                if names.contains(where: { $0.hasPrefix("Nuzeva") && $0.hasSuffix(".xctest") }) || names.contains("NuzevaApp") {
+                    for d in [dir, dir.appendingPathComponent("Debug"), dir.appendingPathComponent("Release")] {
+                        let c = d.appendingPathComponent("NuzevaMLXWorker")
+                        if fm.isExecutableFile(atPath: c.path) { return c }
+                    }
+                }
+                let up = dir.deletingLastPathComponent(); if up.path == dir.path { break }; dir = up
+            }
+        }
+        return nil
     }
     private func start() throws {
         if let p = process, p.isRunning { return }
