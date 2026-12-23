@@ -43,7 +43,7 @@ Only `NuzevaMLXWorker`, the separate model worker process, links the MLX and Hug
 | gguf-tools | MIT, Copyright (c) 2022 Georgi Gerganov | `LICENSES/mlx/mlx-swift-ACKNOWLEDGMENTS.md` |
 | [XGrammar](https://github.com/mlc-ai/xgrammar) v0.1.30, vendored in mlx-swift-lm | Apache License 2.0, Copyright (c) 2024 by XGrammar Contributors | `LICENSES/mlx/xgrammar-LICENSE.txt`, `LICENSES/mlx/xgrammar-NOTICE.txt` |
 | picojson, vendored inside XGrammar | BSD 2-Clause, Copyright 2009-2010 Cybozu Labs, Inc., Copyright 2011-2014 Kazuho Oku | `LICENSES/mlx/picojson-LICENSE-from-header.txt` |
-| DLPack, header vendored inside XGrammar | The vendored header carries only "Copyright (c) 2017 by Contributors" and no license text | `LICENSES/mlx/dlpack-copyright-from-header.txt` |
+| [DLPack](https://github.com/dmlc/dlpack) v1.0, header vendored inside XGrammar | Apache License 2.0, Copyright (c) 2017 by Contributors. The vendored folder has only the header, and that header matches dmlc/dlpack v1.0 byte for byte. The Apache 2.0 text is the LICENSE published with that tag. See `LICENSES/mlx/dlpack-ATTRIBUTION.md`. | `LICENSES/mlx/dlpack-LICENSE.txt`, `LICENSES/mlx/dlpack-copyright-from-header.txt`, `LICENSES/mlx/dlpack-ATTRIBUTION.md` |
 
 XGrammar is linked into the built `NuzevaMLXWorker`: its symbols are present in the build 19 binary. `mlx-swift-ACKNOWLEDGMENTS.md` is mlx-swift's own acknowledgements file and holds the PocketFFT and gguf-tools notices.
 

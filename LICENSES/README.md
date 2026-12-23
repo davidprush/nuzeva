@@ -1,6 +1,6 @@
 # License texts
 
-Copies of the license and notice files of the Swift packages Nuzeva resolves, and of the components built into MLX Swift and MLX Swift LM. Each was copied unchanged from the package checkout at the revision pinned in `Package.resolved`, except the picojson and DLPack files, which are the license or copyright comment at the top of the vendored header.
+Copies of the license and notice files of the Swift packages Nuzeva resolves, and of the components built into MLX Swift and MLX Swift LM. Each was copied unchanged from the package checkout at the revision pinned in `Package.resolved`, except the picojson file, which is the license comment at the top of the vendored header, and the DLPack files. The DLPack header carries only a copyright comment, copied as `mlx/dlpack-copyright-from-header.txt`. `mlx/dlpack-LICENSE.txt` is the Apache License 2.0 published with dmlc/dlpack v1.0, the release whose header matches the vendored header byte for byte. `mlx/dlpack-ATTRIBUTION.md` records that.
 
 [NOTICE.md](../NOTICE.md) maps each component to its license and file.
 
