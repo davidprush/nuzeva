@@ -1,0 +1,129 @@
+SOURCES OF THE COMPONENTS BUNDLED IN THE yt-dlp EXECUTABLE
+==========================================================
+
+Executable: Nuzeva.app/Contents/Helpers/yt-dlp, the official standalone macOS "yt-dlp_macos"
+2026.12.12 (universal: x86_64 and arm64).
+SHA-256 of the downloaded executable: 1f5896e8d8f6a29c97ce1b9831923284cbe852d086a52b9d7286065e5bbed619
+
+How the contents were determined: the arm64 slice was taken out with lipo and unpacked with
+pyinstxtractor (PyInstaller archive and PYZ). Versions come from the unpacked files, as noted
+in the "Determined by" column. The scripts that control building are in the yt-dlp git tag
+archive (bundle/pyinstaller.py, bundle/requirements/, .github/workflows/build.yml).
+
+All files below are in the "source" folder next to this file.
+
+FILE                                     COMPONENT / VERSION        SHA-256
+---------------------------------------  -------------------------  ----------------------------------------------------------------
+yt-dlp-2026.12.12-git-tag.tar.gz         yt-dlp 2026.12.12           9f25064286484d81800b326fce0487eff004a2442fef15b353beb1bcdbcb4fec
+Python-3.15.2.tar.xz                     CPython 3.15.2             8b5536d280142ecf6cdfe15d12a21ba1c65e300bbf7b28a8d0cdb849575797de
+pyinstaller-6.22.3.tar.gz                PyInstaller 6.22.3         05eb2f5615503e72939a7224d68b4aff572c6b0438ee4a17d0a4b481f399362d
+mutagen-1.48.1.tar.gz                    mutagen 1.48.1             8f95637ab9f6f305cec6bd1294e197debe207998e3e068596563c74f86b0a173
+curl_cffi-0.17.0.tar.gz                  curl_cffi 0.17.0           31ee8500d06d6502ce1ec0b7ded1c5aa8e8f3401bbe37ccd78d6153d859d8f3c
+curl-impersonate-v2.3.1.tar.gz           curl-impersonate 2.3.1     7ba6eb87aefa6fb5c0974945e84783bf55faed0d08c70972e3f2807125264451
+curl-8_23_0.tar.gz                       curl 8.23.0                d0605d5883124ef5ae64c6d2b307e1417c482b362583b57491fdf37d9a99a792
+boringssl-156c7b75ae9b.zip               BoringSSL 156c7b75ae9b     450e169b284697c6eafe523cb7679f4221fbe1a0993f773a566c33b188762844
+nghttp2-1.63.0.tar.bz2                   nghttp2 1.63.0             607b174554d22a828bc532d1d734fe0f729b5d5ed207f2f12e96a62e83f29c55
+ngtcp2-1.20.0.tar.bz2                    ngtcp2 1.20.0              871ec97ad86803cf312901b0c393b0ee70163e25a87c9b2894d1234341ce4e97
+nghttp3-1.15.0.tar.bz2                   nghttp3 1.15.0             c6c491a52804814098e446630e6efc459afc0d3da7952ffe6cbdc0b3f99b2b62
+c-ares-1.34.9.tar.gz                     c-ares 1.34.9              9364b70a12eb59a06830fb488d9357f90100dff0d98b23ea3593a183d43e6f2f
+zlib-1.3.1.tar.gz                        zlib 1.3.1                 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
+openssl-3.5.9.tar.gz                     OpenSSL 3.5.9              603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+zstd-1.5.7.tar.gz                        zstd 1.5.7                 eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+sqlite-src-3530400.zip                   SQLite 3.53.4              d18fa15aec74d8c17e1463f861095adc01b5ad190256acb4f91d22f0368d232b
+xz-5.2.3.tar.gz                          XZ Utils / liblzma 5.2.3   71928b357d0a09a12a4b4c5fafca8c31c19b0e7d3b8ebb19622e96f26dbf28cb
+pycryptodomex-3.24.2.tar.gz              PyCryptodomex 3.24.2       e4dbc29e2575365d15e272f769329106277649aea081e2119cf43d66950f8f8f
+brotli-1.2.1.tar.gz                      brotli 1.2.1               02b2f7b5a83485efe448a44ddf7983def05c3bb1dcf917d4f7154070260e13de
+cffi-2.1.1.tar.gz                        cffi 2.1.1                 dd31f52ea1086513bb9df30f8fcee9b8918323ae067a3d5b78bc826a000712be
+pycparser-3.12.tar.gz                    pycparser 3.12             f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6
+requests-2.34.2.tar.gz                   requests 2.34.2            f288924cae4e29463698d6d60bc6a4da69c89185ad1e0bcc4104f584e960b9ed
+urllib3-2.8.0.tar.gz                     urllib3 2.8.0              63bf2ead4c879426ebf22ef2a781eeb4aa3b4ae798a0435506f8687fd5bb9b63
+certifi-2026.11.20.tar.gz                certifi 2026.11.20         af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e
+charset_normalizer-3.5.3.tar.gz          charset_normalizer 3.5.3   a250888753faa289e2997962fbb17c4960cbdb58575533ca6fceee68c224bdff
+idna-3.21.tar.gz                         idna 3.21                  13c8b14853c5c336eaab526f3390817e9c8fcd8fa175abdd1a7480a5c94f99cb
+websockets-17.4.tar.gz                   websockets 17.4            09d3939b70df0c8ad2da145ebd50978bccaee1d565e838b0e7921a34d38571eb
+typing_extensions-4.16.0.tar.gz          typing_extensions 4.16.0   dc983d19a509c94dba722ee6abd33940f7c05a89e243c47e907eb4db6f1a43e5
+yt_dlp_ejs-0.9.0.tar.gz                  yt-dlp-ejs 0.9.0           2a2c83c142f2db31bb088bbd40eb29ea3cd4740d501d7d4d895a7d29f3582561
+
+UPSTREAM URLS
+  yt-dlp              https://github.com/yt-dlp/yt-dlp/archive/refs/tags/2026.12.12.tar.gz
+  CPython             https://www.python.org/ftp/python/3.15.2/Python-3.15.2.tar.xz
+  PyInstaller         https://pypi.org/project/pyinstaller/6.22.3/#files
+  mutagen             https://pypi.org/project/mutagen/1.48.1/#files
+  curl_cffi           https://pypi.org/project/curl-cffi/0.17.0/#files
+  curl-impersonate    https://github.com/lexiforest/curl-impersonate/archive/refs/tags/v2.3.1.tar.gz
+  curl                https://github.com/curl/curl/archive/curl-8_23_0.tar.gz
+  BoringSSL           https://github.com/google/boringssl/archive/156c7b75ae9b8c3b3f847acf264f17594c3859fb.zip
+  nghttp2             https://github.com/nghttp2/nghttp2/releases/download/v1.63.0/nghttp2-1.63.0.tar.bz2
+  ngtcp2              https://github.com/ngtcp2/ngtcp2/releases/download/v1.20.0/ngtcp2-1.20.0.tar.bz2
+  nghttp3             https://github.com/ngtcp2/nghttp3/releases/download/v1.15.0/nghttp3-1.15.0.tar.bz2
+  c-ares              https://github.com/c-ares/c-ares/releases/download/v1.34.9/c-ares-1.34.9.tar.gz
+  zlib                https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+  OpenSSL             https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz
+  zstd                https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
+  SQLite              https://www.sqlite.org/2026/sqlite-src-3530400.zip
+  XZ Utils            https://tukaani.org/xz/xz-5.2.3.tar.gz
+  PyCryptodomex       https://pypi.org/project/pycryptodomex/3.24.2/#files
+  brotli              https://pypi.org/project/Brotli/1.2.1/#files
+  cffi                https://pypi.org/project/cffi/2.1.1/#files
+  pycparser           https://pypi.org/project/pycparser/3.12/#files
+  requests            https://pypi.org/project/requests/2.34.2/#files
+  urllib3             https://pypi.org/project/urllib3/2.8.0/#files
+  certifi             https://pypi.org/project/certifi/2026.11.20/#files
+  charset_normalizer  https://pypi.org/project/charset-normalizer/3.5.3/#files
+  idna                https://pypi.org/project/idna/3.21/#files
+  websockets          https://pypi.org/project/websockets/17.4/#files
+  typing_extensions   https://pypi.org/project/typing-extensions/4.16.0/#files
+  yt-dlp-ejs          https://pypi.org/project/yt-dlp-ejs/0.9.0/#files
+
+HOW EACH VERSION WAS DETERMINED (from the unpacked arm64 slice)
+  yt-dlp 2026.12.12          yt_dlp/version.pyc in PYZ; "yt-dlp --version" prints 2026.12.12.
+  CPython 3.15.2             Python.framework/Versions/3.15/Python contains "3.15.2"; lib-dynload
+                             modules are named cpython-315; "yt-dlp -v" reports Python 3.15.2.
+  PyInstaller 6.22.3         The bootloader is inside the executable (pyi- strings). Its version is
+                             not stored in the unpacked files; 6.22.3 is the version pinned in
+                             yt-dlp's bundle/requirements/pyinstaller.txt at tag 2026.12.12.
+  mutagen 1.48.1             version tuple (1, 48, 1) in mutagen/__init__.pyc.
+  curl_cffi 0.17.0           curl_cffi-0.17.0.dist-info/METADATA (Version: 0.17.0).
+  curl-impersonate 2.3.1     "curl-impersonate/2.3.1" string in curl_cffi/_wrapper.abi3t-darwin.so.
+  curl 8.23.0                "libcurl/8.23.0-IMPERSONATE" string in the same wrapper.
+  BoringSSL                  No version string in the wrapper. Commit 156c7b75ae9b is the one
+                             pinned by curl-impersonate 2.3.1 (BORINGSSL_COMMIT in its CMakeLists.txt).
+  nghttp2 1.63.0, ngtcp2 1.20.0, nghttp3 1.15.0, c-ares 1.34.9
+                             Version strings "1.63.0", "1.20.0", "1.15.0", "1.34.9" in the wrapper;
+                             they match the versions pinned by curl-impersonate 2.3.1.
+  zlib 1.3.1 (in wrapper)    Statically linked into the wrapper (inflate, deflate, zlibVersion are
+                             defined there). Its version string was not found; 1.3.1 is the version
+                             pinned by curl-impersonate 2.3.1 (ZLIB_VERSION).
+  brotli 1.2.1               The bytecode of brotli.pyc is identical to brotli 1.2.1 from PyPI
+                             (compiled and compared). brotli 1.2.1 is also pinned by
+                             curl-impersonate 2.3.1 for the copy inside the wrapper.
+  zstd 1.5.7                 libzstd.1.dylib current version 1.5.7 (otool -L) and string "1.5.7".
+  OpenSSL 3.5.9              "OpenSSL 3.5.9 29 Sep 2026" in libcrypto.3.dylib.
+  SQLite 3.53.4              "3.53.4" in python3.15/lib-dynload/_sqlite3...so (statically linked).
+  liblzma 5.2.3              "5.2.3" in python3.15/lib-dynload/_lzma...so (statically linked).
+  mpdecimal 4.0.1, expat 2.9.0
+                             "4.0.1" in _decimal...so and "expat_2.9.0" in pyexpat...so. Their
+                             source is vendored in the CPython source (Modules/_decimal/libmpdec,
+                             Modules/expat).
+  PyCryptodomex 3.24.2       version_info (3, 24, '2') in Cryptodome/__init__.pyc.
+  cffi 2.1.1                 "__version__" "2.1.1" in cffi/__init__.pyc.
+  pycparser 3.12             "3.12" in pycparser/__init__.pyc.
+  requests 2.34.2            "2.34.2" in requests/__version__.pyc.
+  urllib3 2.8.0              "2.8.0" in urllib3/_version.pyc.
+  certifi 2026.11.20         "2026.11.20" in certifi/__init__.pyc.
+  charset_normalizer 3.5.3   "3.5.3" in charset_normalizer/version.pyc.
+  idna 3.21                  "3.21" in idna/package_data.pyc.
+  websockets 17.4            websockets-17.4.dist-info/METADATA and "17.4" in websockets/version.pyc.
+  typing_extensions 4.16.0   The bytecode of typing_extensions.pyc is identical to
+                             typing_extensions 4.16.0 from PyPI (compiled and compared).
+  yt-dlp-ejs 0.9.0           "0.9.0" in yt_dlp_ejs/_version.pyc.
+
+NOT BUNDLED IN THE macOS EXECUTABLE
+  The unpacked libraries link only these non-system libraries: Python, libcrypto.3, libssl.3 and
+  libzstd.1 (otool -L on every .dylib, .so and the Python framework). The readline module links
+  Apple's /usr/lib/libedit; _bz2 links Apple's /usr/lib/libbz2; _ctypes and cffi use Apple's
+  /usr/lib/libffi; Python's zlib module links Apple's /usr/lib/libz (zlib 1.2.12). So GNU Readline
+  (GPLv3+), ncurses, libintl, libidn2 and libunistring (LGPL), which THIRD_PARTY_LICENSES.txt
+  lists for the PyInstaller builds in general, are not inside this macOS executable, and libgcc
+  and libstdc++ are not linked either (libc++ is Apple's system library). bzip2 and libffi are
+  Apple system libraries, not part of the executable.

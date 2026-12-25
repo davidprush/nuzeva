@@ -1,0 +1,35 @@
+SOURCE CODE FOR THE BUNDLED yt-dlp EXECUTABLE
+=============================================
+
+Nuzeva.app includes the official standalone macOS yt-dlp executable, version 2026.12.12,
+at Nuzeva.app/Contents/Helpers/yt-dlp.
+SHA-256: 1f5896e8d8f6a29c97ce1b9831923284cbe852d086a52b9d7286065e5bbed619
+
+yt-dlp's own code is under the Unlicense, but this standalone executable is built with
+PyInstaller and includes GPLv3+ code, so the combined executable is licensed under the
+GNU General Public License, version 3 or later. The license text is in GPL-3.0.txt in this
+folder. yt-dlp's Unlicense is in yt-dlp-LICENSE-Unlicense.txt. The licenses of the bundled
+third-party components are in yt-dlp-THIRD_PARTY_LICENSES.txt.
+
+The corresponding source for the executable is included in the "source" folder next to
+this file, inside Nuzeva.app (Contents/Resources/Licenses/yt-dlp/source), on the same disk
+image as the executable. SOURCES.txt lists every archive with its version, SHA-256,
+upstream URL, and how the version was determined from the unpacked executable.
+
+It includes:
+  - yt-dlp 2026.12.12, from the git tag source archive, which contains the build scripts
+    bundle/pyinstaller.py, the pinned lists under bundle/requirements/,
+    .github/workflows/build.yml and devscripts/
+  - CPython 3.15.2 (including the vendored mpdecimal and expat) and the PyInstaller 6.22.3
+    source, which includes the bootloader source
+  - the Python packages bundled in the executable: mutagen, curl_cffi, PyCryptodomex,
+    brotli, cffi, pycparser, requests, urllib3, certifi, charset_normalizer, idna,
+    websockets, typing_extensions and yt-dlp-ejs
+  - the native libraries bundled in the executable: OpenSSL 3.5.9, zstd 1.5.7,
+    SQLite 3.53.4, liblzma 5.2.3, and curl-impersonate 2.3.1 with curl 8.23.0, BoringSSL,
+    nghttp2, ngtcp2, nghttp3, c-ares, zlib and brotli
+
+On macOS the executable does not contain GNU Readline or the LGPL libraries named in
+THIRD_PARTY_LICENSES.txt; see "NOT BUNDLED" in SOURCES.txt.
+
+Nuzeva runs yt-dlp as a separate helper process.
