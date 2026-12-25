@@ -13,7 +13,7 @@ Nuzeva is a native macOS app for Apple Silicon. It brings together notes, news, 
 - **Desktop only.** There is no web interface. To use Nuzeva on another Mac, install Nuzeva there; a remote Mac joins only as a local client.
 - **No password.** Nothing uses `sudo` or asks for the Mac's password. macOS may still ask you to allow access to folders, external drives or the local network.
 
-Current version: 1.0.0, build 22 (prerelease).
+Current version: 1.0.0, build 23 (prerelease).
 
 ## Contents
 
@@ -258,7 +258,7 @@ The command-line tool is the same program as the app:
 
 `scripts/build_dmg.sh` builds `NuzevaApp` and `NuzevaMLXWorker` in release mode with `-j 2`. It checks the SHA-256 of the bundled yt-dlp against the published checksum, copies yt-dlp and its license notices and corresponding source into the app, adds the MLX Metal library, the world data and the icon, writes `Info.plist`, signs everything ad hoc and creates the DMG. The build number is the number of commits. Use `-j 2` on machines with limited memory.
 
-The DMG is large (about 267 MB for build 22) because it carries the yt-dlp executable and the source archives of its components.
+The DMG is large (about 266 MB for build 23) because it carries the yt-dlp executable and the source archives of its components.
 
 ## Testing
 

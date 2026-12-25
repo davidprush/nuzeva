@@ -4,9 +4,26 @@ All notable changes to Nuzeva are recorded here. The format follows [Keep a Chan
 
 Nuzeva is at version 1.0.0. The build number is the number of commits in the build, so each build can be told apart.
 
-## [1.0.0 build 22] - 2026-12-24
+## [1.0.0 build 23] - 2026-12-25
 
 Prerelease. This is the build currently in the desk soak.
+
+### Added
+
+- YouTube Authentication, optional and off by default, in Settings and in YTT Channels: sign-in cookies from a browser you pick, or a cookies file you choose. Only yt-dlp on your Mac uses them.
+
+### Changed
+
+- When YouTube answers with its bot check and no authentication is set, transcript downloads retry without cookies using other player clients.
+- The bot check is shown as a clear prompt instead of raw yt-dlp text.
+
+### Known issues
+
+- Transcript downloads can still fail when YouTube blocks or limits requests, most often on large channels.
+
+## [1.0.0 build 22] - 2026-12-24
+
+Prerelease.
 
 ### Added
 

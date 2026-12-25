@@ -35,17 +35,13 @@ public enum YTTDownloader {
         defer { try? FileManager.default.removeItem(at: tmp) }
         let done = tmp.appendingPathComponent("archive.txt")
         try? skip.map { "youtube \($0)" }.joined(separator: "\n").write(to: done, atomically: true, encoding: .utf8)
-        let p = Process(), err = Pipe(); p.executableURL = tool; p.currentDirectoryURL = tmp; p.standardOutput = FileHandle.nullDevice; p.standardError = err
         var args = ["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", langPattern(languages), "--sub-format", "vtt", "--write-info-json", "--no-warnings", "--ignore-errors", "--download-archive", done.path]
         if ref.kind != .video { args += ["--playlist-end", String(max(1, limit))] }
-        p.arguments = args + ["-o", "%(id)s.%(ext)s", "--", ref.url]
-        do { try p.run() } catch { result.error = "yt-dlp could not start: \(error.localizedDescription)"; return result }
-        // Drain stderr while the tool runs, then poll for its exit. waitUntilExit can hang when called from a Swift concurrency thread.
-        let reader = Task.detached { err.fileHandleForReading.readDataToEndOfFile() }
-        let deadline = Date().addingTimeInterval(900)
-        while p.isRunning, Date() < deadline { try? await Task.sleep(nanoseconds: 100_000_000) }
-        if p.isRunning { p.terminate() }
-        let e = String(decoding: await reader.value, as: UTF8.self)
+        args += ["-o", "%(id)s.%(ext)s"]
+        let auth = YouTubeAuth.current()
+        func brought() -> Bool { ((try? FileManager.default.contentsOfDirectory(atPath: tmp.path)) ?? []).contains { $0.hasSuffix(".info.json") } }
+        let run = await YouTubeFetch.run(tool: tool, base: args, url: ref.url, in: tmp, auth: auth, done: brought)
+        let e = run.stderr
         let files = ((try? FileManager.default.contentsOfDirectory(atPath: tmp.path)) ?? []).sorted()
         let order = languages.map { $0.lowercased() }
         for f in files where f.hasSuffix(".info.json") {
@@ -65,7 +61,7 @@ public enum YTTDownloader {
             let manual = !(j["subtitles"]?.object.isEmpty ?? true) && (j["subtitles"]?.object.keys.contains(lang) ?? false)
             result.videos.append(YTTVideo(id: id, title: j["title"]?.string ?? id, channel: j["channel"]?.string ?? j["uploader"]?.string ?? "Other", channelID: j["channel_id"]?.string ?? "", published: d.count == 8 ? "\(d.prefix(4))-\(d.dropFirst(4).prefix(2))-\(d.suffix(2))" : "", duration: j["duration"]?.int ?? 0, language: lang, auto: !manual, lines: lines))
         }
-        if result.videos.isEmpty, result.missing.isEmpty, p.terminationStatus != 0 { result.error = e.split(separator: "\n").last.map(String.init)?.clipped(200) ?? "yt-dlp failed" }
+        if result.videos.isEmpty, result.missing.isEmpty, run.status != 0 || YouTubeFetch.isBotCheck(e) { result.error = YouTubeFetch.friendlyError(e, auth: auth) }
         return result
     }
     static func rank(_ f: String, _ id: String, _ order: [String]) -> Int {

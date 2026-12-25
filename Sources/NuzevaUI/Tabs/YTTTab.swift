@@ -99,7 +99,7 @@ struct YTTChannelsPanel: View {
     @State private var note: String?
     var body: some View { Panel("Channels", "\(e.yttSources.count) followed", pad: false) { VStack(alignment: .leading, spacing: 0) {
         // Takeout and Pause all sit in the body, not the header, so they stay fully visible when the column is narrow (900x600).
-        Flow(gap: 4) { Btn("Takeout\u{2026}") { if let u = pickFolder("Choose a Google Takeout subscriptions.csv or .zip", files: true, folders: false) { Task { if let y = e.yttService { do { let r = try await y.importTakeout(u); note = r.message } catch { note = error.localizedDescription } }; e.reloadYTT() } } }; Btn(e.yttSettings.pausedAll ? "Resume all" : "Pause all") { let p = !e.yttSettings.pausedAll; e.yttChange { try await $0.setPausedAll(p) } } }.padding(.horizontal, 8).padding(.top, 8)
+        Flow(gap: 4) { Btn("Takeout\u{2026}") { if let u = pickFolder("Choose a Google Takeout subscriptions.csv or .zip", files: true, folders: false) { Task { if let y = e.yttService { do { let r = try await y.importTakeout(u); note = r.message } catch { note = error.localizedDescription } }; e.reloadYTT() } } }; Btn(e.yttSettings.pausedAll ? "Resume all" : "Pause all") { let p = !e.yttSettings.pausedAll; e.yttChange { try await $0.setPausedAll(p) } }; YouTubeAuthButton() }.padding(.horizontal, 8).padding(.top, 8)
         VStack(alignment: .leading, spacing: 5) {
             // The Add button sits under the field, so the field gets the full width and its hint is readable in a narrow column (900x600).
             VStack(alignment: .leading, spacing: 5) { Field("URL, @handle or playlist", $add) { addOne() }.frame(maxWidth: .infinity); Btn("Add", .main) { addOne() }.disabled(add.trimmed.isEmpty) }
@@ -113,13 +113,23 @@ struct YTTChannelsPanel: View {
                 // Scrolled to the end at 900x600, the bottom of the list is the buttons, so a long failure above them
                 // (for example "Failed: ERROR: [youtube:tab] ...") stays readable and the buttons stay in view.
                 Line(title: s.title, sub: "\(s.scope)\(s.paused ? " \u{00B7} paused" : "")", dot: s.paused ? C.amber : C.red, lines: 2)
-                if !s.lastNote.isEmpty { Text(s.lastNote).font(.mono(10)).foregroundStyle(s.lastNote.hasPrefix("Failed") ? C.red : C.faint).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.horizontal, 7).padding(.bottom, 2).accessibilityLabel("Last result: \(s.lastNote)") }
+                if !s.lastNote.isEmpty {
+                    if YouTubeFetch.noteIsBotCheck(s.lastNote) {
+                        // YouTube's bot check: a plain explanation and a way straight to YouTube Authentication, not raw yt-dlp text.
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(YouTubeFetch.isBotCheck(s.lastNote) ? (YouTubeAuth.current().usesCookies ? YouTubeFetch.botCheckMessageWithAuth : YouTubeFetch.botCheckMessage) : s.lastNote.replacingOccurrences(of: "Failed: ", with: "")).font(.ui(11)).foregroundStyle(C.red).fixedSize(horizontal: false, vertical: true)
+                            YouTubeAuthButton(title: "Configure YouTube Auth…", kind: .main)
+                        }.padding(.horizontal, 7).padding(.bottom, 2)
+                    } else {
+                        Text(s.lastNote).font(.mono(10)).foregroundStyle(s.lastNote.hasPrefix("Failed") ? C.red : C.faint).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.horizontal, 7).padding(.bottom, 2).accessibilityLabel("Last result: \(s.lastNote)")
+                    }
+                }
                 HStack(spacing: 4) {
                     Btn(s.paused ? "Resume" : "Pause") { let p = !s.paused; e.yttChange { try await $0.setPaused(s.id, p) } }
                     Btn("Run") { Task { note = await e.yttRun(s.id).message } }.disabled(e.yttBusy)
                     Btn("Remove", .danger) { e.yttChange { try await $0.unfollow(s.id) } }
-                }.padding(.horizontal, 7).padding(.bottom, 4)
-            }
+                }.padding(.horizontal, 7).padding(.top, 1).padding(.bottom, 8).fixedSize(horizontal: false, vertical: true)
+            }.fixedSize(horizontal: false, vertical: true)
             Rule() } }.padding(4) }
     } } }
     func addOne() { let r = add; guard !r.trimmed.isEmpty else { return }; Task { if let y = e.yttService { do { let s = try await y.follow(r); note = "Following \(s.title)." ; add = "" } catch { note = error.localizedDescription } }; e.reloadYTT() } }

@@ -17,12 +17,15 @@ public struct LocalPrefs: Codable, Sendable, Equatable {
     public var theme = "system", textScale = 1.0, answerModel = "", searchModel = "", projection = "naturalEarth", hiddenPanels: [String] = [], panelOrder: [String: [String]] = [:], panelHeights: [String: Double] = [:], hotkey = true, lastTab = "HUD", modelsOnRequestOnly = true
     /// Set once the one-time move of a saved HUDdy or HUDdy Slate look to System has been done.
     public var themeSystemMoved = false
+    /// Optional YouTube authentication for yt-dlp: "none" (default), "browser" or "file".
+    public var youtubeAuthMode = "none", youtubeAuthBrowser = "", youtubeAuthFile = ""
     public init() {}
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self), z = LocalPrefs()
         theme = (try? c.decode(String.self, forKey: .theme)) ?? z.theme; textScale = (try? c.decode(Double.self, forKey: .textScale)) ?? 1; answerModel = (try? c.decode(String.self, forKey: .answerModel)) ?? ""; searchModel = (try? c.decode(String.self, forKey: .searchModel)) ?? ""
         projection = (try? c.decode(String.self, forKey: .projection)) ?? z.projection; hiddenPanels = (try? c.decode([String].self, forKey: .hiddenPanels)) ?? []; panelOrder = (try? c.decode([String: [String]].self, forKey: .panelOrder)) ?? [:]; panelHeights = (try? c.decode([String: Double].self, forKey: .panelHeights)) ?? [:]
         themeSystemMoved = (try? c.decode(Bool.self, forKey: .themeSystemMoved)) ?? false; hotkey = (try? c.decode(Bool.self, forKey: .hotkey)) ?? true; lastTab = (try? c.decode(String.self, forKey: .lastTab)) ?? "HUD"; modelsOnRequestOnly = (try? c.decode(Bool.self, forKey: .modelsOnRequestOnly)) ?? true
+        youtubeAuthMode = (try? c.decode(String.self, forKey: .youtubeAuthMode)) ?? "none"; youtubeAuthBrowser = (try? c.decode(String.self, forKey: .youtubeAuthBrowser)) ?? ""; youtubeAuthFile = (try? c.decode(String.self, forKey: .youtubeAuthFile)) ?? ""
     }
 }
 

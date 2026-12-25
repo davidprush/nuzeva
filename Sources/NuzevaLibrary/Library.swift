@@ -83,17 +83,18 @@ public enum YtDlp {
         guard let u = URL(string: url), u.scheme?.hasPrefix("http") == true else { throw NuzevaError("That is not a channel or video address.") }
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("nuzeva-yt-\(UUID().uuidString)"); try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: tmp) }
         let done = tmp.appendingPathComponent("archive.txt"); try skip.map { "youtube \($0)" }.joined(separator: "\n").write(to: done, atomically: true, encoding: .utf8)
-        let p = Process(), err = Pipe(); p.executableURL = tool; p.currentDirectoryURL = tmp; p.standardOutput = FileHandle.nullDevice; p.standardError = err
-        p.arguments = ["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", "en.*,en", "--sub-format", "vtt", "--write-info-json", "--no-warnings", "--ignore-errors", "--download-archive", done.path, "--playlist-end", String(newest), "-o", "%(id)s.%(ext)s", "--", url]
-        try p.run()
-        let e = await Task.detached { let d = err.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); return String(decoding: d, as: UTF8.self) }.value
+        let args = ["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", "en.*,en", "--sub-format", "vtt", "--write-info-json", "--no-warnings", "--ignore-errors", "--download-archive", done.path, "--playlist-end", String(newest), "-o", "%(id)s.%(ext)s"]
+        let auth = YouTubeAuth.current()
+        func brought() -> Bool { ((try? FileManager.default.contentsOfDirectory(atPath: tmp.path)) ?? []).contains { $0.hasSuffix(".info.json") } }
+        let run = await YouTubeFetch.run(tool: tool, base: args, url: url, in: tmp, auth: auth, done: brought)
+        let e = run.stderr
         let files = (try? FileManager.default.contentsOfDirectory(atPath: tmp.path)) ?? []
         let v = files.filter { $0.hasSuffix(".info.json") }.compactMap { f -> Video? in
             guard let j = try? JSON.parse(Data(contentsOf: tmp.appendingPathComponent(f))), let id = j["id"]?.string, let vtt = files.filter({ $0.hasPrefix(id + ".") && $0.hasSuffix(".vtt") }).sorted().first, let t = try? String(contentsOf: tmp.appendingPathComponent(vtt), encoding: .utf8) else { return nil }
             let l = Captions.parse(t), d = j["upload_date"]?.string ?? ""; guard !l.isEmpty else { return nil }
             return Video(id: id, title: j["title"]?.string ?? id, channel: j["channel"]?.string ?? j["uploader"]?.string ?? "Other", published: d.count == 8 ? "\(d.prefix(4))-\(d.dropFirst(4).prefix(2))-\(d.suffix(2))" : "", duration: j["duration"]?.int ?? 0, lines: l, auto: j["subtitles"]?.object.isEmpty ?? true)
         }
-        if v.isEmpty, p.terminationStatus != 0 { throw NuzevaError(e.split(separator: "\n").last.map(String.init)?.clipped(200) ?? "yt-dlp failed") }
+        if v.isEmpty, run.status != 0 || YouTubeFetch.isBotCheck(e) { throw NuzevaError(YouTubeFetch.friendlyError(e, auth: auth)) }
         return v
     }
 }
