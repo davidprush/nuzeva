@@ -1,5 +1,6 @@
 import SwiftUI
 import NuzevaCore
+import NuzevaLibrary
 
 public struct Palette: Sendable {
     let page: UInt32, window: UInt32, panel: UInt32, tile: UInt32, border: UInt32, corner: UInt32, text: UInt32, sub: UInt32, faint: UInt32, blue: UInt32, button: UInt32, purple: UInt32, purpleFill: UInt32, green: UInt32, amber: UInt32, red: UInt32, cyan: UInt32, selected: UInt32, grid: UInt32
@@ -84,8 +85,16 @@ enum Tab: String, CaseIterable, Identifiable { case hud = "HUD", globe = "GLOBE"
     @Published var unlock = false
     @Published var setupAgain = false
     @Published var askSeed: String?
+    /// An article the next question is about.
+    @Published var askAbout: WikiArticle?
+    /// The connection shown in Brain, and whether Brain shows connections instead of the note.
+    @Published var insight: String?
+    @Published var connections = false
     @Published var seconds: Int?
-    func open(note p: String, _ e: Engine) { if let n = e.index.notes[p], n.isTranscript { transcript = p; tab = .library } else { note = p; if let f = p.split(separator: "/").first, p.contains("/") { folder = String(f) }; tag = nil; tab = .brain } }
+    func open(note p: String, _ e: Engine) { if let n = e.index.notes[p], n.isTranscript { transcript = p; tab = .library } else { note = p; if let f = p.split(separator: "/").first, p.contains("/") { folder = String(f) }; tag = nil; connections = false; tab = .brain } }
+    /// Opens a source of a connection: a note, a transcript or a story.
+    func open(item id: String, _ e: Engine) { if id.hasPrefix("http") { if e.ranked.contains(where: { $0.id == id }) { story = id; tab = .news } else { openURL(id) } } else if e.note(id) != nil { open(note: id, e) } else { e.say("That note is not here any more.", bad: true) } }
+    func show(insight id: String?) { insight = id; connections = true; tab = .brain }
     func open(source s: SourceRef, _ e: Engine) {
         switch s.kind { case "note": open(note: s.ref, e); case "transcript": transcript = s.ref; let t = s.detail.split(separator: " ").last?.split(separator: ":").compactMap { Int($0) } ?? []; seconds = t.count == 3 ? t[0] * 3600 + t[1] * 60 + t[2] : nil; tab = .library; case "news": story = s.ref; tab = .news; default: article = s.ref; tab = .library }
     }

@@ -11,6 +11,8 @@ import NuzevaMarkets
 import NuzevaLibrary
 import NuzevaYTT
 import NuzevaMLX
+import NuzevaBrief
+import NuzevaConnect
 
 /// Choices that belong to this Mac only.
 public struct LocalPrefs: Codable, Sendable, Equatable {
@@ -85,9 +87,26 @@ public struct WorldCache: Codable, Sendable {
     @Published public private(set) var yttSettings = YTTSettings()
     @Published public private(set) var yttSearches: [YTTSavedSearch] = []
     @Published public var yttBusy = false
-    var yttChecked = Date.distantPast
+    /// The Primary's queue. A client copies it while the YTT page is open.
+    @Published public internal(set) var yttStatus = YTTStatus()
+    /// One service for as long as the store is open, so there is one queue and one request rate.
+    var yttCore: YTTService?, yttChecked = Date.distantPast, yttDueRunning = false, yttAsks = 0, yttTickets: Set<String> = [], yttResults: [String: YTTOutcome] = [:]
+    /// Tests replace these.
+    public var yttTransport: YTTransport = YTNetwork.shared, yttPace = YTTPace()
     @Published public private(set) var prefs = DeskPrefs()
     @Published public private(set) var brief: Brief?
+    // Feedback on briefs (NuzevaBrief) and found connections (NuzevaConnect). Synced desk records.
+    @Published public private(set) var briefFeedback: [BriefFeedback] = []
+    @Published public private(set) var briefGuidance = BriefGuidance()
+    @Published public private(set) var insights: [Insight] = []
+    @Published public private(set) var connectionRules = ConnectionRules.merged([])
+    @Published public internal(set) var analysis: AnalysisProgress?
+    @Published public internal(set) var analysisNote = ""
+    var analysisJob: Task<Void, Never>?
+    /// What the Library tab says about the encyclopedia here and on the Primary.
+    @Published public internal(set) var wikiShown = WikiShown()
+    /// Tests answer prompts here, so no test starts a model.
+    public var answerer: (@Sendable (_ system: String, _ prompt: String, _ max: Int) async throws -> Generated)?
 
     public private(set) var search: SearchIndex?, wiki: WikiLibrary?
     public let worker = ModelWorker()
@@ -127,7 +146,7 @@ public struct WorldCache: Codable, Sendable {
         try paths.ensure(); try await use(try DataStore(paths: paths, device: macName), port: port, browse: browse, loops: loops)
     }
     public func use(_ s: DataStore, port: UInt16 = Nuzeva.port, browse: Bool = true, loops: Bool = true) async throws {
-        stop(); openedAt = Date(); store = s; storeState = s.state
+        stop(); openedAt = Date(); store = s; storeState = s.state; openYTT(s)
         search = try? SearchIndex(paths.file("search.sqlite")); openWiki()
         world = SafeFile.load(WorldCache.self, from: paths.file("cache/world.json")) ?? WorldCache()
         s.desk.onChange = { [weak self] k in Task { @MainActor in self?.loadDesk(k) } }
@@ -140,8 +159,8 @@ public struct WorldCache: Codable, Sendable {
         try await l.start(browse: browse); pullLink(); refreshModels(); ready = true; reindex()
         if loops { loop = Task { [weak self] in while !Task.isCancelled { await self?.tick(); try? await Task.sleep(nanoseconds: 5_000_000_000) } } }
     }
-    public func stop() { loop?.cancel(); loop = nil; link?.stop(); link = nil; store = nil; ready = false; Task { [worker] in await worker.stop() } }
-    func openWiki() { guard let s = store else { return }; wiki = WikiLibrary(adopted: s.config.wiki?.resolve(), own: paths.file("wiki-own.sqlite")) }
+    public func stop() { loop?.cancel(); loop = nil; closeYTT(); analysisJob?.cancel(); link?.stop(); link = nil; store = nil; ready = false; Task { [worker] in await worker.stop() } }
+    func openWiki() { guard let s = store else { return }; wiki = WikiLibrary(adopted: s.config.wiki?.resolve(), own: paths.file("wiki-own.sqlite"), expected: s.config.wiki != nil); wikiShown = WikiShown(); Task { await refreshWiki() } }
 
     func pullLink() {
         guard let l = link else { return }
@@ -164,8 +183,8 @@ public struct WorldCache: Codable, Sendable {
             if every("quotes", 300, now) { Task { await self.refreshQuotes() } }
         } else if every("pull", 45, now) { Task { await self.pullWorld() } }
         if isPrimary, s.isReady { await runDue(now: now) }
-        // YTT schedules run on the Primary, window or headless, checked once a minute.
-        if isPrimary, s.isReady, now.timeIntervalSince(yttChecked) >= 60 { yttChecked = now; await runYTTDue(now: now) }
+        // YTT schedules and retries run on the Primary, window or headless, checked once a minute, beside the rest of the loop.
+        if isPrimary, s.isReady, now.timeIntervalSince(yttChecked) >= 60 { yttChecked = now; Task { await self.runYTTDue(now: now) } }
         if every("mirror", 60, now), s.mirrors { let f = index.files; Task.detached { s.refreshMirror(f) } }
         if every("snaps", 60, now) { refreshSnapshots() }
     }
@@ -183,6 +202,8 @@ public struct WorldCache: Codable, Sendable {
         if on("vote") { votes = d.all(StoryVote.self) }; if on("pin") { pins = d.all(MapPin.self) }; if on("chat") { chats = d.all(ChatLog.self).sorted { $0.at > $1.at } }; if on("idea") { ideas = d.all(Idea.self).sorted { $0.createdAt > $1.createdAt } }
         if on("history") { history = d.all(HistoryEntry.self).sorted { $0.at > $1.at } }; if on("link") { links = d.all(SavedLink.self).sorted { $0.at > $1.at } }; if on("automation") { automations = d.all(Automation.self).sorted { $0.name < $1.name } }; if on("notice") { notices = d.all(Notice.self).sorted { $0.at > $1.at } }
         if on("channel") { channels = d.all(TranscriptChannel.self).sorted { $0.name < $1.name } }; if on(YTTSource.kind) { yttSources = d.all(YTTSource.self).sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending } }; if on(YTTSettings.kind) { yttSettings = d.get(YTTSettings.self, "main") ?? YTTSettings() }; if on(YTTSavedSearch.kind) { yttSearches = d.all(YTTSavedSearch.self).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending } }; if on("prefs") { prefs = d.get(DeskPrefs.self, "main") ?? DeskPrefs() }; if on("brief") { brief = d.get(Brief.self, "latest") }
+        if on(BriefFeedback.kind) { briefFeedback = BriefFeedback.newestFirst(d.all(BriefFeedback.self)) }; if on(BriefGuidance.kind) { briefGuidance = d.get(BriefGuidance.self, "main") ?? BriefGuidance() }
+        if on(Insight.kind) { insights = d.all(Insight.self).sorted { $0.confidence != $1.confidence ? $0.confidence > $1.confidence : $0.id < $1.id } }; if on(ConnectionRule.kind) { connectionRules = ConnectionRules.merged(d.all(ConnectionRule.self)) }
         if ["topic", "vote", "prefs"].contains(where: on) { rerank() }
     }
     public func put<T: DeskItem>(_ x: T) { attempt { try need().desk.put(x) }; loadDesk(T.kind) }
@@ -201,7 +222,7 @@ public struct WorldCache: Codable, Sendable {
         Task.detached(priority: .utility) {
             let files = try? vault.scan(), next = files.map { BrainIndex(vault: vault, files: $0, previous: old) }
             if let next { try? find?.update(next) }
-            await MainActor.run { if let next { self.index = next }; self.indexing = false; if self.reindexWanted { self.reindexWanted = false; self.reindex() } }
+            await MainActor.run { if let next { self.index = next; self.dropUnreadableInsights() }; self.indexing = false; if self.reindexWanted { self.reindexWanted = false; self.reindex() } }
         }
     }
     public var visibleNotes: [Note] { index.visible(unlocked: unlocked) }
@@ -316,20 +337,9 @@ public struct WorldCache: Codable, Sendable {
             guard let a = answerModel else { throw NuzevaError("The Primary has no answer model.") }
             let g = try await worker.generate(a, system: m.args["system"]?.string ?? "", prompt: m.args["prompt"]?.string ?? "", maxTokens: min(800, m.args["max"]?.int ?? 500))
             return LinkMessage("ok", .object(["text": .string(g.text), "model": .string(g.model), "tokens": .number(Double(g.tokens)), "seconds": .number(g.seconds)]))
-        case "wiki.search": let w = wiki, q = m.args["q"]?.string ?? ""; return LinkMessage("ok", body: try Coding.encoder.encode((w?.search(q) ?? []).map { [$0.title, $0.url, $0.abstract] }))
-        case "wiki.article": guard let a = wiki?.article(m.args["title"]?.string ?? "") else { throw NuzevaError("The Primary does not have that article.") }; return LinkMessage("ok", body: try Coding.encoder.encode([a.title, a.url, a.abstract, a.text]))
-        default: return nil
+        case "wiki.status", "wiki.search", "wiki.article": return try await answerWiki(m)
+        default: return try await answerYTT(m)
         }
-    }
-    public func wikiSearch(_ q: String) async -> [WikiArticle] {
-        let w = wiki; var l = await Task.detached { w?.search(q) ?? [] }.value
-        if !isPrimary, sync.connected, let r = try? await link?.askPrimary(LinkMessage("wiki.search", .object(["q": .string(q)]))), let x = try? Coding.decoder.decode([[String]].self, from: r.body) { for a in x where a.count == 3 && !l.contains(where: { $0.title == a[0] }) { l.append(WikiArticle(title: a[0], url: a[1], abstract: a[2], text: "")) } }
-        return l
-    }
-    public func wikiArticle(_ t: String) async -> WikiArticle? {
-        if let a = wiki?.article(t) { return a }
-        guard !isPrimary, let r = try? await link?.askPrimary(LinkMessage("wiki.article", .object(["title": .string(t)]))), let a = try? Coding.decoder.decode([String].self, from: r.body), a.count == 4 else { return nil }
-        return WikiArticle(title: a[0], url: a[1], abstract: a[2], text: a[3])
     }
     func setModelBusy(_ s: String) { modelBusy = s }
     func setDownload(_ id: String, _ p: Double?) { downloading[id] = p }

@@ -5,7 +5,10 @@ import NuzevaCore
 
 public struct GraphNode: Sendable, Identifiable, Equatable { public let id: String, label: String, group: String, kind: Kind; public enum Kind: String, Sendable { case note, transcript, tag, missing, attachment }
     public init(id: String, label: String, group: String, kind: Kind = .note) { self.id = id; self.label = label; self.group = group; self.kind = kind } }
-public struct GraphEdge: Sendable, Equatable { public let a: Int, b: Int, suggested: Bool; public init(_ a: Int, _ b: Int, suggested: Bool = false) { self.a = a; self.b = b; self.suggested = suggested } }
+public struct GraphEdge: Sendable, Equatable { public let a: Int, b: Int, suggested: Bool, tie: Tie?
+    /// A connection found by a rule. It is drawn as a dashed line, never as a link you made.
+    public struct Tie: Sendable, Equatable { public let id: String, color: UInt32; public init(id: String, color: UInt32) { self.id = id; self.color = color } }
+    public init(_ a: Int, _ b: Int, suggested: Bool = false, tie: Tie? = nil) { self.a = a; self.b = b; self.suggested = suggested || tie != nil; self.tie = tie } }
 public struct GraphData: Sendable, Equatable {
     public var nodes: [GraphNode], edges: [GraphEdge], degree: [Int]
     public init(nodes: [GraphNode], edges: [GraphEdge]) { self.nodes = nodes; self.edges = edges; var d = [Int](repeating: 0, count: nodes.count); for e in edges { d[e.a] += 1; d[e.b] += 1 }; degree = d }

@@ -70,30 +70,8 @@ public struct YouTubeAuth: Equatable, Sendable {
     }
 }
 
-/// How Nuzeva calls yt-dlp for metadata and captions.
+/// Runs the bundled yt-dlp and turns what it says into words that are safe to show.
 public enum YouTubeFetch {
-    /// Cookie-free player clients tried, in order, after YouTube's bot check when no YouTube authentication is set.
-    public static let fallbackClients = ["tv", "android", "ios"]
-
-    /// Options for every metadata and caption fetch: nothing is downloaded, and a video with no downloadable
-    /// formats still gives its metadata and captions.
-    public static let metadataOptions = ["--skip-download", "--ignore-no-formats-error"]
-
-    public static func clientArguments(_ client: String?) -> [String] { client.map { ["--extractor-args", "youtube:player_client=\($0)"] } ?? [] }
-
-    /// Arguments for one attempt. BASE is the caller's own yt-dlp options; --skip-download is added if missing.
-    public static func arguments(base: [String], auth: YouTubeAuth, client: String? = nil) -> [String] {
-        var a = base
-        if !a.contains("--skip-download") { a.insert("--skip-download", at: 0) }
-        if !a.contains("--ignore-no-formats-error") { a.insert("--ignore-no-formats-error", at: min(1, a.count)) }
-        a += clientArguments(client)
-        a += auth.cookieArguments
-        return a
-    }
-
-    /// The attempts to make, in order: the normal call, then cookie-free client fallbacks after a bot check when no cookies are used.
-    public static func attempts(auth: YouTubeAuth) -> [String?] { [nil] + (auth.usesCookies ? [] : fallbackClients.map { Optional($0) }) }
-
     static func normalized(_ s: String) -> String {
         s.lowercased().replacingOccurrences(of: "\u{2019}", with: "'").replacingOccurrences(of: "\u{2018}", with: "'").replacingOccurrences(of: "\u{02BC}", with: "'")
     }
@@ -114,40 +92,29 @@ public enum YouTubeFetch {
     /// and any cookies file path is replaced by the file name.
     public static func friendlyError(_ stderr: String, auth: YouTubeAuth) -> String {
         if isBotCheck(stderr) { return auth.usesCookies ? botCheckMessageWithAuth : botCheckMessage }
-        var line = stderr.split(separator: "\n").last.map(String.init) ?? "yt-dlp failed"
+        let all = stderr.split(separator: "\n").map(String.init); var line = all.last { $0.contains("ERROR") } ?? all.last ?? "yt-dlp failed"
         if !auth.cookiesFile.isEmpty { line = line.replacingOccurrences(of: auth.cookiesFile, with: (auth.cookiesFile as NSString).lastPathComponent) }
         line = line.replacing(pattern: "--cookies(-from-browser)?\\s+\\S+", with: "--cookies [hidden]")
         return line.clipped(200)
     }
 
     /// True for a stored channel note that reports the bot check, raw or already replaced by Nuzeva's message.
-    public static func noteIsBotCheck(_ note: String) -> Bool { isBotCheck(note) || note.contains("confirm you're not a bot") || note.contains("confirm you\u{2019}re not a bot") }
+    public static func noteIsBotCheck(_ note: String) -> Bool { isBotCheck(note) || note.contains("bot check") || note.contains("confirm you're not a bot") || note.contains("confirm you\u{2019}re not a bot") }
 
-    public struct Run: Sendable { public var status: Int32, stderr: String, timedOut: Bool }
+    public struct Run: Sendable { public var status: Int32, stdout: String, stderr: String, timedOut: Bool; public init(status: Int32, stdout: String = "", stderr: String = "", timedOut: Bool = false) { self.status = status; self.stdout = stdout; self.stderr = stderr; self.timedOut = timedOut } }
 
-    /// Runs yt-dlp once in DIR and returns its exit status and stderr.
-    public static func runOnce(tool: URL, arguments: [String], in dir: URL, timeout: TimeInterval) async -> Run {
-        let p = Process(), err = Pipe(); p.executableURL = tool; p.currentDirectoryURL = dir; p.standardOutput = FileHandle.nullDevice; p.standardError = err
-        p.arguments = arguments
-        do { try p.run() } catch { return Run(status: -1, stderr: "yt-dlp could not start: \(error.localizedDescription)", timedOut: false) }
-        let reader = Task.detached { err.fileHandleForReading.readDataToEndOfFile() }
+    /// Runs yt-dlp once in an empty folder of its own and returns its exit status and what it printed.
+    public static func runOnce(tool: URL, arguments: [String], timeout: TimeInterval) async -> Run {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("nuzeva-yt-\(UUID().uuidString)"); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: dir) }
+        let p = Process(), out = Pipe(), err = Pipe(); p.executableURL = tool; p.currentDirectoryURL = dir; p.standardOutput = out; p.standardError = err; p.standardInput = FileHandle.nullDevice; p.arguments = arguments
+        do { try p.run() } catch { return Run(status: -1, stderr: "yt-dlp could not start: \(error.localizedDescription)") }
+        let o = Task.detached { out.fileHandleForReading.readDataToEndOfFile() }, e = Task.detached { err.fileHandleForReading.readDataToEndOfFile() }
         let deadline = Date().addingTimeInterval(timeout)
         while p.isRunning, Date() < deadline { try? await Task.sleep(nanoseconds: 100_000_000) }
-        var timedOut = false
-        if p.isRunning { p.terminate(); timedOut = true }
-        let e = String(decoding: await reader.value, as: UTF8.self)
-        return Run(status: p.terminationStatus, stderr: e, timedOut: timedOut)
-    }
-
-    /// Runs yt-dlp with BASE plus the saved YouTube authentication. DONE says whether the attempt brought back what was wanted.
-    /// When nothing came back and yt-dlp reported YouTube's bot check, and no authentication is set, the cookie-free
-    /// player clients tv, android and ios are tried in turn before giving up.
-    public static func run(tool: URL, base: [String], url: String, in dir: URL, timeout: TimeInterval = 900, auth: YouTubeAuth = .current(), done: () -> Bool) async -> Run {
-        var last = Run(status: -1, stderr: "", timedOut: false)
-        for client in attempts(auth: auth) {
-            last = await runOnce(tool: tool, arguments: arguments(base: base, auth: auth, client: client) + ["--", url], in: dir, timeout: timeout)
-            if last.timedOut || done() || !isBotCheck(last.stderr) { break }
-        }
-        return last
+        let late = p.isRunning; if late { p.terminate() }
+        // Asked again until it is gone, because waitUntilExit can block a task for good.
+        for i in 0..<100 where p.isRunning { if i == 50 { kill(p.processIdentifier, SIGKILL) }; try? await Task.sleep(nanoseconds: 100_000_000) }
+        let a = String(decoding: await o.value, as: UTF8.self), b = String(decoding: await e.value, as: UTF8.self)
+        return Run(status: p.isRunning ? -1 : p.terminationStatus, stdout: a, stderr: b, timedOut: late)
     }
 }

@@ -1,9 +1,16 @@
 import SwiftUI
 import NuzevaCore
 import NuzevaBrain
+import NuzevaLibrary
+
+/// Words to mark in the text being read.
+private struct FindMark: EnvironmentKey { static let defaultValue = "" }
+extension EnvironmentValues { var findMark: String { get { self[FindMark.self] } set { self[FindMark.self] = newValue } } }
 
 struct RichText: View { let s: String; var size: CGFloat = 13; var color = C.text
-    var body: some View { Text(Self.make(s)).font(.ui(size)).foregroundStyle(color).tint(C.blue).lineSpacing(3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+    @Environment(\.findMark) var mark
+    static func marked(_ a: AttributedString, _ q: String) -> AttributedString { var a = a; let q = q.trimmed; guard !q.isEmpty else { return a }; var at = a.startIndex; while at < a.endIndex, let r = a[at...].range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) { a[r].backgroundColor = C.amber.opacity(0.45); at = r.upperBound }; return a }
+    var body: some View { Text(Self.marked(Self.make(s), mark)).font(.ui(size)).foregroundStyle(color).tint(C.blue).lineSpacing(3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
     static func make(_ s: String) -> AttributedString { (try? AttributedString(markdown: Markdown.inline(s), options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s) } }
 
 /// Draws a note. Links to other notes open inside Nuzeva.
@@ -11,10 +18,15 @@ struct NoteBody: View {
     @EnvironmentObject var e: Engine
     @EnvironmentObject var nav: Nav
     let path: String, text: String; var depth = 0
+    /// Already read blocks, for long texts that are drawn a block at a time.
+    var ready: [MarkdownBlock]?
+    /// Opens a link to another article. Without it such links go to the web.
+    var article: ((String) -> Void)?
     var body: some View {
-        let f = FrontMatter(text), skip = text.components(separatedBy: "\n").count - f.body.components(separatedBy: "\n").count, blocks = Markdown.parse(f.body)
+        let f = FrontMatter(text), skip = text.components(separatedBy: "\n").count - f.body.components(separatedBy: "\n").count, blocks = ready ?? Markdown.parse(f.body)
         VStack(alignment: .leading, spacing: 8) { ForEach(blocks.indices, id: \.self) { i in block(blocks[i], skip) } }.frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.openURL, OpenURLAction { u in
+                if let article, let t = WikiText.title(from: u) { article(t); return .handled }
                 if u.scheme == "nuzeva-note" { let t = String(u.absoluteString.dropFirst("nuzeva-note:".count)).removingPercentEncoding ?? ""; if let p = e.index.resolve(t, from: path) { nav.open(note: p, e) } else { e.attempt { let p = try e.newNote(t); nav.open(note: p, e) } }; return .handled }
                 return ["http", "https", "mailto"].contains(u.scheme ?? "") ? .systemAction : .discarded })
     }

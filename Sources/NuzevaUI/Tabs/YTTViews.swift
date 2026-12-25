@@ -89,7 +89,7 @@ struct YTTSearchView: View {
                     Picker("", selection: $f.channel) { Text("All channels").tag(""); ForEach(channels, id: \.self) { Text($0).tag($0) } }.labelsHidden().frame(width: 170).accessibilityLabel("Channel")
                     Field("From YYYY-MM-DD", $f.dateFrom, mono: true).frame(width: 130); Field("To YYYY-MM-DD", $f.dateTo, mono: true).frame(width: 130)
                     Field("Min sec", $dmin, mono: true).frame(width: 70); Field("Max sec", $dmax, mono: true).frame(width: 70)
-                    Field("Source (yt-dlp-auto)", $f.source).frame(width: 150); Field("Language", $f.language, mono: true).frame(width: 80); Field("Tags (comma)", $tagText).frame(width: 120)
+                    Field("Source (innertube)", $f.source).frame(width: 150); Field("Language", $f.language, mono: true).frame(width: 80); Field("Tags (comma)", $tagText).frame(width: 120)
                     Picker("", selection: $f.sort) { Text("Sort by date").tag("date"); Text("Sort by relevance").tag("relevance") }.labelsHidden().frame(width: 150).accessibilityLabel("Sort")
                     Btn("Search", .main) { run() }; Btn("Clear") { f = YTTFilters(); dmin = ""; dmax = ""; tagText = ""; hits = []; ran = false }
                 }
@@ -119,7 +119,7 @@ struct YTTAdvancedView: View {
     let apply: (YTTFilters) -> Void
     var body: some View { let items = all.map(\.0), rail = YTTInbox.rail(items, sources: e.yttSources)
         Columns([
-            Col("Source health", min: 380, weight: 1.2, main: true) { Panel("Source health", "notes per channel and playlist", pad: false) { VStack(spacing: 0) {
+            Col("Source health", min: 300, weight: 0.9, main: true) { Panel("Source health", "notes per channel and playlist", pad: false) { VStack(spacing: 0) {
                 HStack { Label2("Source").frame(maxWidth: .infinity, alignment: .leading); Label2("Notes").frame(width: 60, alignment: .trailing); Label2("State").frame(width: 90, alignment: .trailing) }.padding(.horizontal, 10).padding(.vertical, 5); Rule()
                 let rows = rail.channels + rail.playlists
                 if rows.isEmpty { Empty("No channels or playlists yet", "Add one in Channels.") } else { Scroll { ForEach(rows) { r in let s = e.yttSources.first { ($0.isPlaylist ? "playlist:" : "channel:") + ($0.isPlaylist ? $0.key : $0.title) == r.key }
@@ -127,19 +127,57 @@ struct YTTAdvancedView: View {
                         Text(s == nil ? "not followed" : s!.paused ? "paused" : s!.scheduleOn ? "scheduled" : "followed").font(.mono(10.5)).foregroundStyle(s?.paused == true ? C.amber : C.sub).frame(width: 90, alignment: .trailing) }.padding(.horizontal, 10).padding(.vertical, 5)
                     Rule() } } }
             } } },
-            Col("Queue", min: 280, weight: 0.8) { Panel("Queue detail", e.yttSettings.pausedAll ? "paused" : e.yttBusy ? "running" : "idle") { VStack(alignment: .leading, spacing: 8) {
-                HStack { Label2("State"); Text(e.yttBusy ? "running" : e.yttSettings.pausedAll ? "paused" : "idle").font(.ui(12.5)).foregroundStyle(C.text) }
-                HStack { Label2("yt-dlp"); Text(YTTDownloader.find()?.path ?? "not found").font(.mono(11)).foregroundStyle(C.sub).lineLimit(1) }
-                HStack { Label2("Last run"); Text(e.yttSettings.lastRun.map { Clock.ago($0) } ?? "No run yet").font(.ui(12.5)).foregroundStyle(C.sub) }
-                if !e.yttSettings.lastNote.isEmpty { Small(e.yttSettings.lastNote) }
-                Rule(); Label2("Schedules waiting")
-                let due = e.yttSources.filter(\.scheduleOn)
-                if due.isEmpty { Small("No schedule is switched on.") } else { ForEach(due) { s in Line(title: s.title, sub: YTTSchedule.summary(s), trail: YTTSchedule.next(s, now: Date()).map { Clock.format($0, "EEE HH:mm") } ?? "\u{2014}", lines: 1) } }
-                Rule(); Label2("Last results")
-                let ran = e.yttSources.filter { $0.lastRun != nil }
-                if ran.isEmpty { Small("Nothing has run yet.") } else { ForEach(ran) { s in Line(title: s.title, sub: s.lastNote, trail: "\(s.lastCount) new", trailColor: s.lastNote.hasPrefix("Failed") ? C.red : C.faint, lines: 1) } }
-                Spacer(minLength: 0) } } },
+            Col("Queue", min: 380, weight: 1.3) { YTTQueuePanel() },
             Col("Saved searches", min: 240, weight: 0.6) { Panel("Saved searches", "\(e.yttSearches.count)", pad: false) {
                 if e.yttSearches.isEmpty { Empty("No saved searches yet", "Save one from Advanced search.") } else { Scroll { ForEach(e.yttSearches) { s in HStack { Line(title: s.name, sub: s.filters.summary, dot: C.cyan, lines: 2); Btn("Run") { apply(s.filters) }.padding(.trailing, 6) }; Rule() } }.padding(4) } } }
         ]) }
+}
+
+/// The Primary's queue: limits, waiting videos and finished ones, each with its method, client, track, outcome and next try.
+struct YTTQueuePanel: View {
+    @EnvironmentObject var e: Engine
+    @State private var note: String?
+    @State private var open = ""
+    var st: YTTStatus { e.yttStatus }
+    var state: String { e.yttSettings.pausedAll ? "paused" : e.yttBusy || !st.running.isEmpty ? "running" : "idle" }
+    var body: some View { Panel("Queue detail", state, pad: false) { VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 6) {
+            fact("Last run", e.yttSettings.lastRun.map { "\(Clock.ago($0)) ago" } ?? "No run yet")
+            if !e.yttSettings.lastNote.isEmpty { Small(e.yttSettings.lastNote) }
+            fact("Requests", "\(st.lastHour) of \(st.perHour) in the last hour")
+            fact("Resting", resting)
+            fact("Sign-in", st.signIn ? "on, used only after a bot check" : "off")
+            Flow(gap: 4) { YTTQueueButtons { note = $0 } }
+            if let note { Small(note) }
+        }.padding(10)
+        Rule()
+        let wait = st.jobs.filter { $0.state == .waiting }, done = st.jobs.filter { $0.state != .waiting }
+        if st.jobs.isEmpty { Empty("The queue is empty", "Videos appear here once a channel runs.") } else { Scroll {
+            if !wait.isEmpty { Label2("Waiting (\(st.waiting))").padding(.horizontal, 8).padding(.vertical, 5); ForEach(wait) { row($0); Rule() } }
+            if !done.isEmpty { Label2("Finished").padding(.horizontal, 8).padding(.vertical, 5); ForEach(done) { row($0); Rule() } }
+        }.padding(4) }
+    } } }
+    var resting: String {
+        var p = st.resting.map { "\($0.name) until \(at($0.until))" }; if let b = st.blockedUntil { p.append("all requests until \(at(b))") }
+        return p.isEmpty ? "none" : p.joined(separator: ", ")
+    }
+    func at(_ d: Date) -> String { Clock.format(d, Clock.day(d) == Clock.day() ? "HH:mm" : "EEE HH:mm") }
+    func fact(_ a: String, _ b: String) -> some View { HStack(alignment: .firstTextBaseline, spacing: 8) { Label2(a).frame(width: 70, alignment: .leading); Text(b).font(.ui(12)).foregroundStyle(C.sub).fixedSize(horizontal: false, vertical: true) } }
+    func color(_ j: YTTJob) -> Color { switch j.outcome { case .saved: return C.green; case .botCheck, .rateLimited, .needsPOToken: return C.amber; case .networkError: return C.red; case .live: return C.cyan; default: return C.sub } }
+    func row(_ j: YTTJob) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(j.title).font(.ui(12.5)).foregroundStyle(C.text).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                Pill(st.running.contains(j.id) ? "running" : j.outcome?.label ?? "queued", st.running.contains(j.id) ? C.blue : color(j))
+            }
+            Small([j.isOneOff ? "one-off" : e.yttSources.first { $0.id == j.source }?.title ?? "", j.day, j.method].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "), C.sub)
+            if j.state != .saved, !j.detail.isEmpty { Small(j.detail, C.faint) }
+            if j.state == .waiting, let n = j.next { Small("Next try \(at(n))" + (j.tries > 0 ? " \u{00B7} \(j.tries) of \(YTTRetry.retries) retries" : ""), C.sub) } else if j.gaveUp { Small("Stopped after \(YTTRetry.retries) retries", C.amber) }
+            if open == j.id { ForEach(Array(j.attempts.enumerated()), id: \.offset) { Small("\($0.offset + 1). \($0.element.line)", C.faint) } }
+            HStack(spacing: 4) {
+                if !j.attempts.isEmpty { Btn(open == j.id ? "Hide steps" : "Steps") { open = open == j.id ? "" : j.id } }
+                if j.state != .saved { Btn("Retry now") { Task { note = await e.ytt(YTTAsk(.retry, id: j.id)).message } }.disabled(e.yttBusy) }
+            }
+        }.padding(.horizontal, 8).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+    }
 }

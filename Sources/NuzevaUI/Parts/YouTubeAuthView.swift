@@ -8,7 +8,7 @@ import NuzevaLibrary
 struct YouTubeAuthPanel: View {
     @EnvironmentObject var e: Engine
     var body: some View {
-        Panel("YouTube Authentication", e.local.youtubeAuthMode == "none" ? "optional" : "on") { ScrollView { YouTubeAuthControls().padding(.trailing, 4) } }
+        Panel("YouTube Authentication", !e.isPrimary ? "set on the Primary" : e.local.youtubeAuthMode == "none" ? "off by default" : "on") { ScrollView { YouTubeAuthControls().padding(.trailing, 4) } }
     }
 }
 
@@ -17,8 +17,11 @@ struct YouTubeAuthControls: View {
     @State private var installed = YouTubeAuth.installedBrowsers()
     var mode: String { e.local.youtubeAuthMode }
     var body: some View {
+        if e.isPrimary { controls } else { Small("YouTube downloads run on the Primary, so the sign-in is set there: open Settings on the Primary. It is \(e.yttStatus.signIn ? "on" : "off") now. This Mac never uses a sign-in for YouTube.", C.sub).frame(maxWidth: .infinity, alignment: .leading) }
+    }
+    var controls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Small("Used only when YouTube asks yt-dlp to confirm you are not a bot. Nuzeva first tries without signing in.", C.sub)
+            Small("Off by default, and used on this Primary only. Nuzeva first tries three ways that need no sign-in. The sign-in is the fourth and last, used only after YouTube asks to confirm you are not a bot.", C.sub)
             Flow(gap: 4) {
                 choice("none", "None (default)")
                 choice("browser", "Browser cookies")

@@ -28,6 +28,7 @@ extension Engine {
     /// This Mac's model first, then the Primary's.
     public func generate(system: String, prompt: String, max: Int = 450, part: (@Sendable (String) -> Void)? = nil) async throws -> Generated {
         setModelBusy("Writing"); defer { setModelBusy("") }
+        if let answerer { return try await answerer(system, prompt, max) }
         if let a = answerModel { return try await worker.generate(a, system: system, prompt: prompt, maxTokens: max, part: part) }
         if !isPrimary, sync.connected, let l = link {
             let r = try await l.askPrimary(LinkMessage("model.generate", .object(["system": .string(system), "prompt": .string(prompt), "max": .number(Double(max))])), timeout: 180).args
@@ -64,23 +65,25 @@ extension Engine {
     }
 
     // MARK: Ask
-    public func sources(_ q: String, _ s: AskScope) async -> [SourceRef] {
+    public func sources(_ q: String, _ s: AskScope, about: WikiArticle? = nil) async -> [SourceRef] {
         var out: [SourceRef] = []; let terms = Set(SearchIndex.terms(q).filter { $0.count > 2 })
         func add(_ k: String, _ t: String, _ r: String, _ d: String, _ x: String) { out.append(SourceRef(n: out.count + 1, kind: k, title: t, ref: r, detail: d, text: x.clipped(900))) }
         /// The part of a text that has most of the words asked for.
         func best(_ body: String) -> String { let p = body.components(separatedBy: "\n\n").map { Markdown.plain($0) }.filter { $0.count > 20 }; let r = p.enumerated().max { a, b in let x = terms.filter { a.element.lowercased().contains($0) }.count, y = terms.filter { b.element.lowercased().contains($0) }.count; return (x, -a.offset) < (y, -b.offset) }; guard let r else { return Markdown.plain(body) }; return p[r.offset..<min(p.count, r.offset + 3)].joined(separator: "\n") }
+        // An article you asked about comes first, whatever the question finds.
+        if let a = about { out.append(SourceRef(n: 1, kind: "wikipedia", title: a.title, ref: a.title, detail: "Wikipedia", text: (Markdown.plain(a.abstract) + "\n" + best(a.text)).clipped(2400))) }
         let hits = await find(q, limit: 14)
         if s.notes { for h in hits where out.count < 5 { if let n = index.notes[h.path], n.privacy != .secret, !n.isTranscript { add("note", n.title, n.path, n.folder, best(n.body)) } } }
         if s.transcripts { var k = 0; for h in hits where k < 2 { if let n = index.notes[h.path], n.privacy != .secret, n.isTranscript { let t = Transcript(note: n, text: text(n.path)); if let l = t.lines.max(by: { a, b in terms.filter { a.text.lowercased().contains($0) }.count < terms.filter { b.text.lowercased().contains($0) }.count }) { let i = l.id; add("transcript", n.title, n.path, "\(t.channel) \(l.stamp)", t.lines[max(0, i - 1)..<min(t.lines.count, i + 4)].map(\.text).joined(separator: " ")); k += 1 } } } }
         if s.news { for r in ranked.map({ r in (r, terms.filter { "\(r.story.title) \(r.story.summary)".lowercased().contains($0) }.count) }).filter({ $0.1 >= Swift.max(1, (terms.count + 1) / 2) }).sorted(by: { ($0.1, $0.0.score) > ($1.1, $1.0.score) }).prefix(3) { add("news", r.0.story.title, r.0.story.url, r.0.story.source, r.0.story.summary.isEmpty ? r.0.story.title : r.0.story.summary) } }
-        if s.library { for a in await wikiSearch(q).prefix(2) { let f = await wikiArticle(a.title); add("wikipedia", a.title, a.title, "Wikipedia", f.map { best($0.text) } ?? a.abstract) } }
+        if s.library { for a in await wikiSearch(q).prefix(2) where a.title != about?.title { let f = await wikiOpen(a).article; add("wikipedia", a.title, a.title, "Wikipedia", f.map { best($0.text) } ?? a.abstract) } }
         return out
     }
     /// Finds sources first, then lets the model answer from them. Without a model it lists what it found and says so.
-    public func ask(_ q: String, in chat: ChatLog?, scope: AskScope, part: (@Sendable (String) -> Void)? = nil) async throws -> ChatLog {
+    public func ask(_ q: String, in chat: ChatLog?, scope: AskScope, about: WikiArticle? = nil, part: (@Sendable (String) -> Void)? = nil) async throws -> ChatLog {
         let s = try need(), q = q.trimmed; guard !q.isEmpty else { throw NuzevaError("Type a question first.") }
         var c = chat ?? ChatLog(title: q.clipped(60)); c.turns.append(ChatTurn(role: "user", text: q)); c.at = Date()
-        let found = await sources(q, scope); var reply: ChatTurn
+        let found = await sources(q, scope, about: about); var reply: ChatTurn
         if found.isEmpty { reply = ChatTurn(role: "assistant", text: "Nothing in your notes, news, transcripts or library matches that.", origin: "search") }
         else {
             let near = await primaryModel()

@@ -26,7 +26,10 @@ public enum ModelCatalog {
         let size = w.reduce(Int64(0)) { $0 + Int64((try? URL(fileURLWithPath: dir.appendingPathComponent($1).resolvingSymlinksInPath().path).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
         return LocalModel(id: id, path: dir.path, bytes: size, forSearch: search)
     }
+    /// NUZEVA_NO_MODELS=1 keeps this copy from seeing or starting any model. Test and build Macs use it.
+    public static var off: Bool { ProcessInfo.processInfo.environment["NUZEVA_NO_MODELS"] == "1" }
     public static func installed(_ roots: [URL] = roots()) -> [LocalModel] {
+        if off { return [] }
         let fm = FileManager.default; var out: [String: LocalModel] = [:]
         for r in roots {
             for e in (try? fm.contentsOfDirectory(atPath: r.path)) ?? [] where !e.hasPrefix(".") {
@@ -90,6 +93,7 @@ public actor ModelWorker {
     }
     private func start() throws {
         if let p = process, p.isRunning { return }
+        guard !ModelCatalog.off else { throw NuzevaError("Models are turned off for this copy of Nuzeva.") }
         guard let executable else { throw NuzevaError("The model worker is missing from this copy of Nuzeva.") }
         let p = Process(), i = Pipe(), o = Pipe(); p.executableURL = executable; p.standardInput = i; p.standardOutput = o; p.standardError = FileHandle.nullDevice; p.qualityOfService = .utility
         o.fileHandleForReading.readabilityHandler = { h in let d = h.availableData; if d.isEmpty { h.readabilityHandler = nil }; Task { await self.received(d) } }

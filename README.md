@@ -13,7 +13,7 @@ Nuzeva is a native macOS app for Apple Silicon. It brings together notes, news, 
 - **Desktop only.** There is no web interface. To use Nuzeva on another Mac, install Nuzeva there; a remote Mac joins only as a local client.
 - **No password.** Nothing uses `sudo` or asks for the Mac's password. macOS may still ask you to allow access to folders, external drives or the local network.
 
-Current version: 1.0.0, build 23 (prerelease).
+Current version: 1.0.0, build 25 (prerelease).
 
 ## Contents
 
@@ -42,11 +42,11 @@ Current version: 1.0.0, build 23 (prerelease).
 
 - **HUD:** a situation summary with stories, notes and tasks counts, alerts, the intel feed, hazards, a pulse of your notes, live previews of the globe and the brain graph, markets and the day dock. Panels can be moved, hidden and resized.
 - **Globe and Map:** a Metal 3D globe and a 2D whole-world map with news, earthquakes, volcanoes, storms, country borders, day and night, and places named in your notes. The base map is bundled.
-- **News:** ranked stories from your feeds, a reader, a morning brief and saved items.
+- **News:** ranked stories from your feeds, a reader, a morning brief and saved items. The brief can be saved to the vault, and your feedback on it (aspect chips, a note, thumbs up or down) is learned as preferences that gently adjust later ranking.
 - **Markets:** a watchlist with sparklines, a chart with ranges from 5 days to 1 year, holdings and price alerts.
 - **Day:** tasks with priority and due dates, week view, a focus timer, automations that run on this Mac, and a daily history.
-- **Brain and Graph:** Markdown notes in PARA folders, backlinks, tags, word and meaning search, secret notes behind a passcode, and a 3D graph of the vault with a local view.
-- **Library and YTT:** transcripts, the offline Wikipedia library, one-off and playlist YouTube grabs, followed channels and schedules, an inbox, advanced and saved searches, and Google Takeout import.
+- **Brain and Graph:** Markdown notes in PARA folders, backlinks, tags, word and meaning search, secret notes behind a passcode, and a 3D graph of the vault with a local view. Connection rules find related notes, transcripts, briefs and saved articles, and findings quote their sources word for word.
+- **Library and YTT:** transcripts, the offline Wikipedia library with a full article reader, one-off and playlist YouTube grabs, followed channels and schedules, an inbox, advanced and saved searches, and Google Takeout import.
 - **Assistant:** questions about your notes, saved chats and ideas, answered by a local model.
 - **Systems and Settings:** Primary and client roles, linked Macs, 6-digit linking, install over SSH, storage and adoption, sources, models, appearance and acknowledgements.
 - **Headless Primary:** the same program runs without a window, in the background or at login, and can be installed on another Mac over SSH with your own key.
@@ -60,16 +60,16 @@ The screenshots use made-up demo data. The HUD in Dark and Light was taken with 
 | HUD | Situation summary, alerts, intel, watchlist, a pulse of your notes, the day dock, and live previews of the globe and graph |
 | GLOBE | 3D globe with news, hazards and note places |
 | MAP | 2D whole-world map with a country filter and a 24-hour timeline |
-| NEWS | Stories, reader, brief and saved items |
+| NEWS | Stories, reader, brief with Save to Brain and preference learning, and saved items |
 | MARKETS | Watchlist, chart, holdings and alerts |
 | DAY | Today, week, automations and history |
-| BRAIN | Notes in PARA folders, editor, backlinks, tags and search |
+| BRAIN | Notes in PARA folders, editor, backlinks, tags, search and the Connections panel |
 | GRAPH | 3D graph of your notes: the whole vault, a local view and growth over time |
-| LIBRARY | Transcripts, the offline Wikipedia library and files |
+| LIBRARY | Transcripts, the offline Wikipedia library with its article reader, and files |
 | YTT | YouTube transcripts: one-off and playlist grabs, followed channels and schedules, inbox, advanced and saved searches, and Google Takeout import |
 | ASSISTANT | Questions about your notes, chat and ideas |
 | SYSTEMS | Primary, clients, linked Macs, 6-digit linking and install over SSH |
-| SETTINGS | Storage, adoption, sources, models, privacy, and the Acknowledgements panel |
+| SETTINGS | Storage, adoption, sources, models, privacy, Second Brain connection rules, and the Acknowledgements panel |
 
 The default look is System, which follows macOS light or dark. Dark, Light, HUDdy and HUDdy Slate can be chosen in Settings, Appearance. HUD panels can be moved, hidden and resized. In a small window, columns that do not fit move behind a switcher instead of being cut off.
 
@@ -132,6 +132,30 @@ Systems lists the linked Macs, shows a 6-digit code for linking another Mac, and
 | Settings |
 | --- |
 | ![Settings: data location, adoption, models, sources, appearance and acknowledgements](docs/screenshots/settings-slate.png) |
+
+### Build 25: Wikipedia reader, News Brief and Brain Connections
+
+Build 25 adds a full reader for the offline Wikipedia library, with find in article, Back, working links between articles, and Save article to Brain. The morning brief can be saved to the vault and learns from your feedback. The Brain gains a Connections panel driven by rules you can edit in Settings, under Second Brain connections. These pictures use made-up demo data and were taken with build 25.
+
+| Wikipedia article, Dark | Wikipedia article, Light |
+| --- | --- |
+| ![Library: offline Wikipedia article reader, Dark](docs/screenshots/wiki-article-dark.png) | ![Library: offline Wikipedia article reader, Light](docs/screenshots/wiki-article-light.png) |
+
+| Morning brief, Dark | Morning brief, Light |
+| --- | --- |
+| ![News: morning brief with Save to Brain and preference learning, Dark](docs/screenshots/brief-dark.png) | ![News: morning brief with Save to Brain and preference learning, Light](docs/screenshots/brief-light.png) |
+
+| Brain Connections, Dark | Brain Connections, Light |
+| --- | --- |
+| ![Brain: Connections panel with checked findings, Dark](docs/screenshots/brain-connections-dark.png) | ![Brain: Connections panel with checked findings, Light](docs/screenshots/brain-connections-light.png) |
+
+| Graph with rule connections, Dark | Graph with rule connections, Light |
+| --- | --- |
+| ![Graph: 3D brain graph with rule connections, Dark](docs/screenshots/graph-connections-dark.png) | ![Graph: 3D brain graph with rule connections, Light](docs/screenshots/graph-connections-light.png) |
+
+| Connection rules in Settings, Dark | Connection rules in Settings, Light |
+| --- | --- |
+| ![Settings: Second Brain connection rules, Dark](docs/screenshots/settings-rules-dark.png) | ![Settings: Second Brain connection rules, Light](docs/screenshots/settings-rules-light.png) |
 
 ## First run
 
@@ -220,7 +244,9 @@ Each module is its own Swift target. Lower modules do not depend on the window.
 | NuzevaMarkets | Quotes and charts from several sources | NuzevaCore |
 | NuzevaWorld | Metal globe and map geometry | NuzevaCore |
 | NuzevaGraph | Metal brain graph layout and view | NuzevaCore |
-| NuzevaLibrary | Transcripts and the offline Wikipedia library | NuzevaCore, NuzevaStore, NuzevaBrain |
+| NuzevaLibrary | Transcripts, caption formats and the offline Wikipedia library | NuzevaCore, NuzevaStore, NuzevaBrain |
+| NuzevaBrief | Saving a brief as a note, recorded feedback, guidance for the next brief, export | NuzevaCore, NuzevaBrain |
+| NuzevaConnect | Connection rules, candidate pairs, groups, findings with checked quotes | NuzevaCore, NuzevaBrain |
 | NuzevaYTT | YouTube transcripts: grabs, followed channels, schedules, inbox, search, Takeout | NuzevaCore, NuzevaStore, NuzevaBrain, NuzevaLibrary |
 | NuzevaMLX | Client side of the model worker. Links no MLX code, so a bad model cannot crash the app | NuzevaCore |
 | NuzevaMLXWorker | The separate process that runs MLX models (the only target that links MLX) | NuzevaCore, NuzevaMLX, MLX packages |
@@ -258,7 +284,7 @@ The command-line tool is the same program as the app:
 
 `scripts/build_dmg.sh` builds `NuzevaApp` and `NuzevaMLXWorker` in release mode with `-j 2`. It checks the SHA-256 of the bundled yt-dlp against the published checksum, copies yt-dlp and its license notices and corresponding source into the app, adds the MLX Metal library, the world data and the icon, writes `Info.plist`, signs everything ad hoc and creates the DMG. The build number is the number of commits. Use `-j 2` on machines with limited memory.
 
-The DMG is large (about 266 MB for build 23) because it carries the yt-dlp executable and the source archives of its components.
+The DMG is large (about 267 MB for build 25) because it carries the yt-dlp executable and the source archives of its components.
 
 ## Testing
 
@@ -267,7 +293,7 @@ swift build -c release -j 2
 NUZEVA_WORKER=.build/release/NuzevaMLXWorker swift test -c release -j 2
 ```
 
-`Tests/NuzevaTests/` holds 52 unit and engine tests across the store, data, link, YTT and engine suites. They use temporary folders and made-up data.
+`Tests/NuzevaTests/` holds the unit and engine tests across the store, data, link, YTT, Wikipedia, brief, connections and engine suites. They use temporary folders and made-up data.
 
 Two install checks use made-up data as well:
 
@@ -314,6 +340,8 @@ Two install checks use made-up data as well:
     │   ├── NuzevaWorld/          Metal globe and map geometry
     │   ├── NuzevaGraph/          Metal brain graph
     │   ├── NuzevaLibrary/        Transcripts and the offline Wikipedia library
+    │   ├── NuzevaBrief/          Brief notes, feedback and preference learning
+    │   ├── NuzevaConnect/        Connection rules, groups and checked findings
     │   ├── NuzevaYTT/            YouTube transcript grabs, channels, schedules, search, Takeout
     │   ├── NuzevaMLX/            Client side of the model worker
     │   ├── NuzevaMLXWorker/      Separate process that runs MLX models

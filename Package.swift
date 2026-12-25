@@ -38,12 +38,16 @@ let package = Package(
         .target(name: "NuzevaLibrary", dependencies: ["NuzevaCore", "NuzevaStore", "NuzevaBrain"]),
         // The YTT page: YouTube transcript grabs, followed channels and schedules, inbox, search and Takeout.
         .target(name: "NuzevaYTT", dependencies: ["NuzevaCore", "NuzevaStore", "NuzevaBrain", "NuzevaLibrary"]),
+        // Morning brief: notes made from it, recorded feedback, model guidance and export.
+        .target(name: "NuzevaBrief", dependencies: ["NuzevaCore", "NuzevaBrain"]),
+        // Connections in the Brain: rules, candidate pairs, groups, checked findings.
+        .target(name: "NuzevaConnect", dependencies: ["NuzevaCore", "NuzevaBrain"]),
         // Client side of the model worker. Links no MLX code, so a bad model cannot crash the app.
         .target(name: "NuzevaMLX", dependencies: ["NuzevaCore"]),
         .executableTarget(name: "NuzevaMLXWorker", dependencies: ["NuzevaCore", "NuzevaMLX"] + mlx),
-        .target(name: "NuzevaUI", dependencies: ["NuzevaCore", "NuzevaStore", "NuzevaBrain", "NuzevaAdopt", "NuzevaLink", "NuzevaFeeds", "NuzevaHazards", "NuzevaMarkets", "NuzevaWorld", "NuzevaGraph", "NuzevaLibrary", "NuzevaYTT", "NuzevaMLX"]),
+        .target(name: "NuzevaUI", dependencies: ["NuzevaCore", "NuzevaStore", "NuzevaBrain", "NuzevaAdopt", "NuzevaLink", "NuzevaFeeds", "NuzevaHazards", "NuzevaMarkets", "NuzevaWorld", "NuzevaGraph", "NuzevaLibrary", "NuzevaYTT", "NuzevaBrief", "NuzevaConnect", "NuzevaMLX"]),
         .executableTarget(name: "NuzevaApp", dependencies: ["NuzevaCore", "NuzevaStore", "NuzevaLink", "NuzevaUI"]),
-        .testTarget(name: "NuzevaTests", dependencies: ["NuzevaCore", "NuzevaStore", "NuzevaBrain", "NuzevaAdopt", "NuzevaLink", "NuzevaFeeds", "NuzevaHazards", "NuzevaMarkets", "NuzevaWorld", "NuzevaGraph", "NuzevaLibrary", "NuzevaYTT", "NuzevaMLX", "NuzevaUI"])
+        .testTarget(name: "NuzevaTests", dependencies: ["NuzevaCore", "NuzevaStore", "NuzevaBrain", "NuzevaAdopt", "NuzevaLink", "NuzevaFeeds", "NuzevaHazards", "NuzevaMarkets", "NuzevaWorld", "NuzevaGraph", "NuzevaLibrary", "NuzevaYTT", "NuzevaBrief", "NuzevaConnect", "NuzevaMLX", "NuzevaUI"])
     ],
     swiftLanguageModes: [.v5]
 )

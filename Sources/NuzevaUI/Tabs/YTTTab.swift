@@ -26,7 +26,7 @@ struct YTTTab: View {
                 Spacer(minLength: 6)
                 Seg(items: [(Pane.inbox, "Inbox"), (.grab, "Get transcript"), (.schedules, "Schedules"), (.search, "Advanced search"), (.advanced, "Advanced")], pick: $panel)
                 Pill(e.yttSettings.pausedAll ? "Paused" : "Active", e.yttSettings.pausedAll ? C.amber : C.green)
-                Pill(YTTDownloader.find() == nil ? "yt-dlp not found" : "yt-dlp ready", YTTDownloader.find() == nil ? C.amber : C.green)
+                if e.isPrimary { Pill(YTTDownloader.find() == nil ? "yt-dlp not found" : "yt-dlp ready", YTTDownloader.find() == nil ? C.amber : C.green) } else { Pill("runs on the Primary", C.sub) }
             }.padding(.horizontal, 2)
             Group {
                 switch panel {
@@ -39,6 +39,7 @@ struct YTTTab: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .task { await load(); if let y = e.yttService, e.canWrite { try? await y.adoptLibraryChannels(e.channels); e.reloadYTT() } }
+        .task { while !Task.isCancelled { await e.pullYTT(); try? await Task.sleep(nanoseconds: 5_000_000_000) } }
         .onChange(of: e.index.notes.count) { Task { await load() } }
     }
     @State var searchSeed: YTTFilters?
@@ -92,47 +93,68 @@ struct YTTQuickDownload: View {
     func go() { let r = ref; guard !r.trimmed.isEmpty else { return }; Task { var o = YTTService.GrabOptions(); o.languages = e.yttSettings.languages; let x = await e.yttGrab(r, o); note = x.message; bad = !x.ok; if x.ok { ref = "" }; done() } }
 }
 
-/// Channels and playlists: add, Takeout import, pause / resume, remove, run now, pause all.
+/// Channels and playlists: add, Takeout import, pause / resume, run, test, backfill, remove, run now, retry and pause all.
 struct YTTChannelsPanel: View {
     @EnvironmentObject var e: Engine
     @State private var add = ""
     @State private var note: String?
+    @State private var tested: [String: YTTOutcome] = [:]
+    @State private var testing = ""
+    @State private var backfill = ""
+    @State private var since = ""
     var body: some View { Panel("Channels", "\(e.yttSources.count) followed", pad: false) { VStack(alignment: .leading, spacing: 0) {
         // Takeout and Pause all sit in the body, not the header, so they stay fully visible when the column is narrow (900x600).
         Flow(gap: 4) { Btn("Takeout\u{2026}") { if let u = pickFolder("Choose a Google Takeout subscriptions.csv or .zip", files: true, folders: false) { Task { if let y = e.yttService { do { let r = try await y.importTakeout(u); note = r.message } catch { note = error.localizedDescription } }; e.reloadYTT() } } }; Btn(e.yttSettings.pausedAll ? "Resume all" : "Pause all") { let p = !e.yttSettings.pausedAll; e.yttChange { try await $0.setPausedAll(p) } }; YouTubeAuthButton() }.padding(.horizontal, 8).padding(.top, 8)
         VStack(alignment: .leading, spacing: 5) {
             // The Add button sits under the field, so the field gets the full width and its hint is readable in a narrow column (900x600).
             VStack(alignment: .leading, spacing: 5) { Field("URL, @handle or playlist", $add) { addOne() }.frame(maxWidth: .infinity); Btn("Add", .main) { addOne() }.disabled(add.trimmed.isEmpty) }
-            HStack(spacing: 6) { Btn(e.yttBusy ? "Running" : "Run now", .purple) { Task { note = await e.yttRun().message } }.disabled(e.yttBusy || e.yttSources.isEmpty); if let l = e.yttSettings.lastRun { Small("Last run \(Clock.ago(l))") } }
+            Flow(gap: 4) {
+                Btn(e.yttBusy ? "Running" : "Run now", .purple) { Task { note = await e.yttRun().message } }.disabled(e.yttBusy || e.yttSources.isEmpty)
+                YTTQueueButtons { note = $0 }
+            }
+            Small("Last run \(e.yttSettings.lastRun.map { Clock.ago($0) } ?? "not yet")" + (e.yttStatus.waiting > 0 ? " \u{00B7} \(e.yttStatus.waiting) waiting" : ""))
             if let note { Small(note, C.sub) }
         }.padding(8)
         Rule()
-        if e.yttSources.isEmpty { Empty("No channels yet", "Import a Takeout CSV or add a handle.") } else { Scroll { ForEach(e.yttSources) { s in
-            VStack(alignment: .leading, spacing: 3) {
-                // Title and status, then the full last note, which wraps without a line limit, then Pause / Run / Remove.
-                // Scrolled to the end at 900x600, the bottom of the list is the buttons, so a long failure above them
-                // (for example "Failed: ERROR: [youtube:tab] ...") stays readable and the buttons stay in view.
-                Line(title: s.title, sub: "\(s.scope)\(s.paused ? " \u{00B7} paused" : "")", dot: s.paused ? C.amber : C.red, lines: 2)
-                if !s.lastNote.isEmpty {
-                    if YouTubeFetch.noteIsBotCheck(s.lastNote) {
-                        // YouTube's bot check: a plain explanation and a way straight to YouTube Authentication, not raw yt-dlp text.
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(YouTubeFetch.isBotCheck(s.lastNote) ? (YouTubeAuth.current().usesCookies ? YouTubeFetch.botCheckMessageWithAuth : YouTubeFetch.botCheckMessage) : s.lastNote.replacingOccurrences(of: "Failed: ", with: "")).font(.ui(11)).foregroundStyle(C.red).fixedSize(horizontal: false, vertical: true)
-                            YouTubeAuthButton(title: "Configure YouTube Auth…", kind: .main)
-                        }.padding(.horizontal, 7).padding(.bottom, 2)
-                    } else {
-                        Text(s.lastNote).font(.mono(10)).foregroundStyle(s.lastNote.hasPrefix("Failed") ? C.red : C.faint).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.horizontal, 7).padding(.bottom, 2).accessibilityLabel("Last result: \(s.lastNote)")
-                    }
-                }
-                HStack(spacing: 4) {
-                    Btn(s.paused ? "Resume" : "Pause") { let p = !s.paused; e.yttChange { try await $0.setPaused(s.id, p) } }
-                    Btn("Run") { Task { note = await e.yttRun(s.id).message } }.disabled(e.yttBusy)
-                    Btn("Remove", .danger) { e.yttChange { try await $0.unfollow(s.id) } }
-                }.padding(.horizontal, 7).padding(.top, 1).padding(.bottom, 8).fixedSize(horizontal: false, vertical: true)
-            }.fixedSize(horizontal: false, vertical: true)
-            Rule() } }.padding(4) }
+        if e.yttSources.isEmpty { Empty("No channels yet", "Import a Takeout CSV or add a handle.") } else { Scroll { ForEach(e.yttSources) { s in row(s); Rule() } }.padding(4) }
     } } }
+
+    /// Title and status, then the full last note, which wraps without a line limit, then the buttons. The buttons wrap to a second line in a
+    /// narrow column, so none is ever cut off, and scrolled to the end the bottom of the list is always whole buttons.
+    func row(_ s: YTTSource) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Line(title: s.title, sub: "\(s.scope)\(s.paused ? " \u{00B7} paused" : "")", dot: s.paused ? C.amber : C.red, lines: 2)
+            if !s.lastNote.isEmpty { VStack(alignment: .leading, spacing: 4) {
+                let bot = YouTubeFetch.noteIsBotCheck(s.lastNote) || e.yttStatus.botChecked(s.id)
+                // Notes from build 22 and earlier can hold yt-dlp's own words. They are shown as Nuzeva's explanation.
+                Text(YouTubeFetch.isBotCheck(s.lastNote) ? YouTubeFetch.botCheckMessage : s.lastNote).font(.ui(11)).foregroundStyle(s.lastNote.hasPrefix("Failed") ? C.red : bot ? C.amber : C.sub).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).accessibilityLabel("Last result: \(s.lastNote)")
+                if bot { YouTubeAuthButton(title: "Configure YouTube Auth\u{2026}", kind: .main) }
+            }.padding(.horizontal, 7).padding(.bottom, 2) }
+            if let t = tested[s.id] { VStack(alignment: .leading, spacing: 2) { Small(t.message, t.ok ? C.green : C.amber); ForEach(Array(t.steps.enumerated()), id: \.offset) { Small($0.element, C.faint) } }.padding(.horizontal, 7).padding(.bottom, 2) }
+            Flow(gap: 4) {
+                Btn(s.paused ? "Resume" : "Pause") { let p = !s.paused; e.yttChange { try await $0.setPaused(s.id, p) } }
+                Btn("Run") { Task { note = await e.yttRun(s.id).message } }.disabled(e.yttBusy)
+                Btn(testing == s.id ? "Testing\u{2026}" : "Test this channel") { testing = s.id; Task { tested[s.id] = await e.ytt(YTTAsk(.test, id: s.id)); testing = "" } }.disabled(e.yttBusy)
+                Btn("Backfill\u{2026}") { backfill = backfill == s.id ? "" : s.id; if since.isEmpty { since = Clock.day(Date().addingTimeInterval(-7 * 86400)) } }
+                Btn("Remove", .danger) { e.yttChange { try await $0.unfollow(s.id) } }
+            }.padding(.horizontal, 7).padding(.top, 1).padding(.bottom, backfill == s.id ? 2 : 8)
+            if backfill == s.id { VStack(alignment: .leading, spacing: 4) {
+                Small("Get every video published since")
+                HStack(spacing: 4) { Field("YYYY-MM-DD", $since, mono: true).frame(width: 110); Btn("Start", .main) { let d = since.trimmed; backfill = ""; Task { note = await e.yttRun(s.id, since: d).message } }.disabled(e.yttBusy || Clock.date(since) == nil) }
+            }.padding(.horizontal, 7).padding(.bottom, 8) }
+        }.frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+    }
     func addOne() { let r = add; guard !r.trimmed.isEmpty else { return }; Task { if let y = e.yttService { do { let s = try await y.follow(r); note = "Following \(s.title)." ; add = "" } catch { note = error.localizedDescription } }; e.reloadYTT() } }
+}
+
+/// Retry now and Reset cool-downs, for the whole queue.
+struct YTTQueueButtons: View {
+    @EnvironmentObject var e: Engine
+    let done: (String) -> Void
+    var body: some View {
+        Btn("Retry now") { Task { done(await e.ytt(YTTAsk(.retry)).message) } }.disabled(e.yttBusy || !e.yttStatus.jobs.contains { $0.state == .waiting || $0.gaveUp }).help("Tries every waiting video now")
+        Btn("Reset cool-downs") { Task { done(await e.ytt(YTTAsk(.reset)).message) } }.help("Ends the rests that follow YouTube's refusals")
+    }
 }
 
 /// Reader: details, Watch, and timestamped lines that open the video at that time.
@@ -180,7 +202,7 @@ struct YTTGrabPanel: View {
         Check("Follow this playlist or channel", $follow)
         HStack { Btn(e.yttBusy ? "Getting\u{2026}" : "Get transcript", .main, small: false) { go() }.disabled(e.yttBusy || url.trimmed.isEmpty) }
         if let note { Text(note).font(.ui(12.5)).foregroundStyle(bad ? C.red : C.green).fixedSize(horizontal: false, vertical: true) }
-        Small("Saved under 30 Resources/YouTube/One-Off in the same note format as your other transcripts, once per video. A playlist or channel grab takes its first N videos. Whisper is not used.")
+        Small("Saved under 30 Resources/YouTube/One-Off in the same note format as your other transcripts, once per video. A playlist or channel grab takes its first N videos. If YouTube refuses, the video stays in the queue and is tried again. Whisper is not used.")
         Rule()
         Label2("Retrieval")
         HStack { Small("Newest videos checked per scheduled run"); Field("50", Binding(get: { "\(e.yttSettings.newest)" }, set: { v in if let n = Int(v) { e.yttChange { y in try await y.setSettings { $0.newest = n } } } }), mono: true).frame(width: 70) }

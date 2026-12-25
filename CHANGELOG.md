@@ -4,9 +4,32 @@ All notable changes to Nuzeva are recorded here. The format follows [Keep a Chan
 
 Nuzeva is at version 1.0.0. The build number is the number of commits in the build, so each build can be told apart.
 
+## [1.0.0 build 25] - 2026-12-25
+
+Prerelease.
+
+### Added
+
+- Offline Wikipedia reader in the Library: the full article with find in article, Back, working links between articles, Save article to Brain, Save excerpt and Ask about it. Clients show the Primary's article count, with an error and Retry when it cannot be read.
+- News Brief: Save to Brain for the whole brief or one section, preference learning from aspect chips, a free-text note and thumbs up or down, a capped ranking adjustment from those preferences, and an "Always keep in mind" line.
+- Second Brain Connections: a Connections panel in the Brain, connection rules in Settings (built-in rules plus your own plain-language rules), and rule connections drawn in the Graph. Analysis runs only when you click Analyze, or in a Rules only mode. Findings are kept only when their quotes match the source notes word for word, and secret notes are never included.
+
+### Fixed
+
+- The offline Wikipedia library finds and opens articles on every Mac, including clients.
+
+## [1.0.0 build 24] - 2026-12-25
+
+Prerelease. Not published separately; included in build 25.
+
+### Changed
+
+- YouTube transcripts are rebuilt: native caption clients first, with the bundled yt-dlp as a fallback, truthful outcomes, and one paced queue on the Primary that survives a restart, with channel tests and retries.
+- Nuzeva's MIT license, its notice and the license texts of the linked packages ship inside the app.
+
 ## [1.0.0 build 23] - 2026-12-25
 
-Prerelease. This is the build currently in the desk soak.
+Prerelease.
 
 ### Added
 
@@ -57,5 +80,7 @@ Prerelease.
 - The full channel failure note is shown at 900x600, and the YTT Inbox rails and fields are readable at that size.
 - Scroll bars stay clear of buttons.
 
+[1.0.0 build 25]: https://github.com/davidprush/nuzeva/releases/tag/v1.0.0-build.25
+[1.0.0 build 23]: https://github.com/davidprush/nuzeva/releases/tag/v1.0.0-build.23
 [1.0.0 build 22]: https://github.com/davidprush/nuzeva/releases/tag/v1.0.0-build.22
 [1.0.0 build 19]: https://github.com/davidprush/nuzeva/releases/tag/v1.0.0-build.19

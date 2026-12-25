@@ -6,6 +6,7 @@ import NuzevaFeeds
 import NuzevaHazards
 import NuzevaMarkets
 import NuzevaLibrary
+import NuzevaBrief
 
 extension Engine {
     /// Rules run on the Primary only, so nothing fires twice.
@@ -51,27 +52,14 @@ extension Engine {
     public func writeBrief(model: Bool) async throws {
         _ = try need()
         let q = watch.prefix(5).compactMap { w in quote(w.id).map { "\(label(w.id)) \(Fmt.price($0.price)) (\(Fmt.percent($0.percent)))" } }
-        var b = BriefBuilder.plain(top: ranked, hazards: hazardLines(), quotes: q, tasks: openTasks.prefix(5).map(\.title), notes: visibleNotes.filter { !$0.isTranscript && $0.privacy != .secret }.prefix(3).map(\.title), name: prefs.displayName)
+        var b = BriefBuilder.plain(top: briefStories(), hazards: hazardLines(), quotes: q, tasks: openTasks.prefix(5).map(\.title), notes: visibleNotes.filter { !$0.isTranscript && $0.privacy != .secret }.prefix(3).map(\.title), name: prefs.displayName)
         if model {
-            let facts = b.sections.map { "\($0.title):\n" + $0.items.map { "- \($0)" }.joined(separator: "\n") }.joined(separator: "\n\n")
-            let g = try await generate(system: "You write a short morning brief in plain English. Use only the facts given. Do not add anything else. Four or five sentences. No lists, no headings.", prompt: facts, max: 260); b.text = g.text; b.origin = "mlx:\(g.model)"
+            let g = try await generate(system: briefInstructions, prompt: BriefNote.facts(b), max: 260); b.text = g.text; b.origin = "mlx:\(g.model)"
         }
         put(b)
     }
     public func saveHistory(note: String) throws { let s = try need(); try s.desk.put(HistoryEntry(brief: brief?.text ?? "", headlines: ranked.prefix(12).map { SavedHeadline(title: $0.story.title, url: $0.story.url, source: $0.story.source) }, note: note)); loadDesk("history") }
 
-    @discardableResult public func syncTranscripts() async throws -> String {
-        guard let tool = YtDlp.find() else { throw NuzevaError("yt-dlp is not on this Mac. Install it with Homebrew, or import caption files instead.") }
-        let on = channels.filter(\.enabled); guard !on.isEmpty else { return "No channels" }
-        var n = 0, bad = 0, have = Set(index.notes.values.filter(\.isTranscript).compactMap { FrontMatter(text($0.path)).string("video_id") })
-        for var c in on {
-            do {
-                for v in try await YtDlp.fetch(c.url, tool: tool, skip: have) { if let s = store, try TranscriptNotes.save(TranscriptNotes.note(id: v.id, title: v.title, channel: v.channel, published: v.published, duration: v.duration, origin: v.auto ? "yt-dlp-auto" : "yt-dlp", lines: v.lines), id: v.id, title: v.title, channel: v.channel, vault: s.vault, have: have) != nil { n += 1; have.insert(v.id) } }
-                c.lastSync = Date(); put(c)
-            } catch { bad += 1; if on.count == 1 { throw error } }
-        }
-        reindex(); return "\(n) new" + (bad > 0 ? ", \(bad) channels failed" : "")
-    }
     public func importCaptions(_ u: URL, channel: String) throws -> String {
         let l = Captions.parse(try String(contentsOf: u, encoding: .utf8)); guard !l.isEmpty else { throw NuzevaError("No caption lines were found in \(u.lastPathComponent).") }
         let t = u.deletingPathExtension().lastPathComponent, id = "file-\(Hash.sha256(Data(t.utf8)).prefix(10))", s = try need()

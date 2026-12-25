@@ -1,0 +1,36 @@
+Nuzeva
+Copyright (c) 2026 David P. Rush
+Released under the MIT License. See LICENSE.
+
+Nuzeva includes the software and data below. The full text of each license is in LICENSES/ in this repository and in
+Nuzeva.app/Contents/Resources/Licenses/ in the app.
+
+Linked into the app
+  mlx-swift 0.33.1            MIT          https://github.com/ml-explore/mlx-swift
+    MLX                       MIT          https://github.com/ml-explore/mlx
+    MLX C                     MIT          https://github.com/ml-explore/mlx-c
+    {fmt}                     MIT          https://github.com/fmtlib/fmt
+    JSON for Modern C++       MIT          https://github.com/nlohmann/json
+    metal-cpp                 Apache-2.0   https://developer.apple.com/metal/cpp/
+  mlx-swift-lm 3.33.0         MIT          https://github.com/ml-explore/mlx-swift-lm
+  swift-huggingface 0.13.0    Apache-2.0   https://github.com/huggingface/swift-huggingface
+  swift-transformers 1.4.0    Apache-2.0   https://github.com/huggingface/swift-transformers
+  swift-jinja 3.4.0           Apache-2.0   https://github.com/huggingface/swift-jinja
+  swift-crypto 4.5.2          Apache-2.0   https://github.com/apple/swift-crypto
+  swift-asn1 1.8.1            Apache-2.0   https://github.com/apple/swift-asn1
+  swift-collections 1.7.8     Apache-2.0   https://github.com/apple/swift-collections
+  swift-numerics 1.1.1        Apache-2.0   https://github.com/apple/swift-numerics
+  EventSource 1.6.1           MIT          https://github.com/mattt/EventSource
+  yyjson 0.13.0               MIT          https://github.com/ibireme/yyjson
+
+Used only to build the app
+  swift-syntax 603.0.2        Apache-2.0   https://github.com/swiftlang/swift-syntax
+
+Shipped beside the app as a separate program
+  yt-dlp 2026.12.12           GPL-3.0-or-later for the bundled executable; yt-dlp's own source is under the Unlicense
+    Its notices and complete corresponding source are in Vendor/licenses/ here and in
+    Nuzeva.app/Contents/Resources/Licenses/yt-dlp/ in the app. Nuzeva starts it as a separate process and does not link to it.
+
+Maps and images (see Resources/World/CREDITS.md)
+  Earth images                NASA Visible Earth / Blue Marble (public domain), by way of three-globe (MIT)
+  Country shapes              Natural Earth 1:110m (public domain), by way of world-atlas (ISC)

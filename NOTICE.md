@@ -2,7 +2,7 @@
 
 This file lists the software and assets that Nuzeva bundles, links or ships with, and the license of each. The license texts are in this repository, at the paths given below.
 
-Nuzeva's own code is under the MIT License, in [LICENSE](LICENSE). The licenses below apply only to the components they name, and each of those inherited licenses stays in force.
+Nuzeva's own code is under the MIT License, in [LICENSE](LICENSE). The shorter notice that ships inside the app is `NOTICE`, and the license texts copied into the app are the flat files in `LICENSES/`. The licenses below apply only to the components they name, and each of those inherited licenses stays in force.
 
 Versions of the Swift packages are those pinned in `Package.resolved`. Each license text was copied from the package checkout at that pinned revision.
 
@@ -79,7 +79,7 @@ Nuzeva uses macOS system frameworks, including SwiftUI, AppKit, Foundation, Netw
 | `Resources/World/countries-info.json` | Country names, capitals and words, from NuzeHub's gazetteer |
 | `Resources/icon-1024.png` | The Nuzeva app icon, made for Nuzeva |
 
-See [`Resources/World/CREDITS.md`](Resources/World/CREDITS.md).
+See [`Resources/World/CREDITS.md`](Resources/World/CREDITS.md). The MIT license of `three-globe` is in `LICENSES/three-globe-MIT.txt`, and the ISC license of `world-atlas` is in `LICENSES/world-atlas-ISC.txt`.
 
 Models are not bundled. The suggested models are MLX-format models from the `mlx-community` organization on Hugging Face, downloaded only when you press Download. Each model's own license applies.
 

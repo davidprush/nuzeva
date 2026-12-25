@@ -29,6 +29,10 @@ done
 mkdir -p "$DST/source"; cp "$LIC/GPL-3.0.txt" "$LIC/yt-dlp-LICENSE-Unlicense.txt" "$LIC/yt-dlp-THIRD_PARTY_LICENSES.txt" "$LIC/SOURCE-OFFER.txt" "$LIC/SOURCES.txt" "$DST/"; cp "$LIC/source/"* "$DST/source/"
 # Every source archive named in SOURCES.txt must be in the app.
 for f in "$LIC/source/"*; do cmp -s "$f" "$DST/source/$(basename "$f")" || { echo "License source $(basename "$f") was not copied" >&2; exit 1; }; done
+# Nuzeva's own license, the notice and the license of every linked package. macOS file names ignore case, so LICENSES/ goes into Licenses/.
+RES="$APP/Contents/Resources"
+for f in LICENSE NOTICE; do [ -s "$ROOT/$f" ] || { echo "$f is missing" >&2; exit 1; }; cp "$ROOT/$f" "$RES/$f"; done
+cp "$ROOT/LICENSES/"*.txt "$RES/Licenses/"
 
 LIB="$BIN/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
 [ -s "$LIB" ] || LIB="$(find "$BIN/" -name '*.metallib' -type f | head -1)"

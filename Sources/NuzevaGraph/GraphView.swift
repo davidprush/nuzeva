@@ -4,13 +4,13 @@ import NuzevaCore
 
 /// Owns the layout, the camera and the frame loop. The loop stops when the picture is still.
 @MainActor public final class GraphScene: NSObject, ObservableObject, MTKViewDelegate {
-    struct U { var m: simd_float4x4, scale: Float, dim: Float, pad: SIMD2<Float> = .zero }
+    struct U { var m: simd_float4x4, scale: Float, dim: Float, view: SIMD2<Float> = .zero }
     static let source = """
     #include <metal_stdlib>
     using namespace metal;
-    struct U { float4x4 m; float scale; float dim; float2 pad; };
+    struct U { float4x4 m; float scale; float dim; float2 view; };
     struct N { float4 color; float size; float glow; float2 pad; };
-    struct E { uint a; uint b; float light; float pad; };
+    struct E { uint a; uint b; float light; uint tie; };
     struct O { float4 pos [[position]]; float size [[point_size]]; float4 color; float glow; };
     vertex O node(uint i [[vertex_id]], const device float4* p [[buffer(0)]], const device N* n [[buffer(1)]], constant U& u [[buffer(2)]]) {
         O o; o.pos = u.m * float4(p[i].xyz, 1); float near = clamp(1.0 / o.pos.w, 0.5, 1.9); o.size = clamp(n[i].size * u.scale * near, 3.0 * u.scale, 90.0 * u.scale) * 2.0; o.color = n[i].color; o.color.rgb *= clamp(near, 0.55, 1.15); o.glow = n[i].glow; return o; }
@@ -19,13 +19,18 @@ import NuzevaCore
         float core = 1.0 - smoothstep(0.44, 0.52, d); float halo = pow(1.0 - d, 2.0) * (0.35 + in.glow * 0.65);
         float shade = 1.0 - 0.35 * smoothstep(0.0, 0.5, length(c - float2(0.42, 0.4)) * 1.3); float3 rgb = in.color.rgb * (core > 0.01 ? shade : 1.0) + core * in.glow * 0.25;
         return float4(rgb, in.color.a * max(core, halo)); }
-    struct K { float4 pos [[position]]; float4 color; };
+    struct K { float4 pos [[position]]; float4 color; float along [[center_no_perspective]]; float dash [[flat]]; };
     vertex K edge(uint i [[vertex_id]], uint k [[instance_id]], const device float4* p [[buffer(0)]], const device N* n [[buffer(1)]], constant U& u [[buffer(2)]], const device E* e [[buffer(3)]]) {
-        uint a = i == 0 ? e[k].a : e[k].b; K o; o.pos = u.m * float4(p[a].xyz, 1); o.color = float4(mix(n[a].color.rgb, float3(0.45, 0.62, 0.85), 0.55), e[k].light); return o; }
-    fragment float4 edgeC(K in [[stage_in]]) { return in.color; }
+        uint a = e[k].a, b = e[k].b, t = e[k].tie; float4 pa = u.m * float4(p[a].xyz, 1), pb = u.m * float4(p[b].xyz, 1); K o; o.dash = t ? 1 : 0; o.along = 0;
+        if (t == 0) { o.pos = i == 0 ? pa : pb; o.color = float4(mix(n[i == 0 ? a : b].color.rgb, float3(0.45, 0.62, 0.85), 0.55), e[k].light); return o; }
+        // Rule connections: a dashed band a little wider than a link, measured in pixels.
+        float2 sa = pa.xy / max(pa.w, 0.01) * u.view * 0.5, sb = pb.xy / max(pb.w, 0.01) * u.view * 0.5, d = sb - sa; float len = max(length(d), 0.001); float2 side = float2(-d.y, d.x) / len * u.scale;
+        bool far = i == 1 || i == 2 || i == 4; float s = (i == 0 || i == 1 || i == 3) ? 1.0 : -1.0; float4 q = far ? pb : pa; q.xy += side * s / (u.view * 0.5) * q.w; o.pos = q; o.along = far ? len / u.scale : 0;
+        o.color = float4(float3((t >> 16) & 255, (t >> 8) & 255, t & 255) / 255.0, e[k].light); return o; }
+    fragment float4 edgeC(K in [[stage_in]]) { if (in.dash > 0 && fract(in.along / 9.0) > 0.58) discard_fragment(); return in.color; }
     """
     struct NodeLook { var color: SIMD4<Float>, size: Float, glow: Float, pad: SIMD2<Float> = .zero }
-    struct EdgeLook { var a: UInt32, b: UInt32, light: Float, pad: Float = 0 }
+    struct EdgeLook { var a: UInt32, b: UInt32, light: Float, tie: UInt32 = 0 }
 
     @Published public var camera = GraphCamera() { didSet { wake() } }
     @Published public private(set) var frame = 0
@@ -72,7 +77,7 @@ import NuzevaCore
         }
         let e = data.edges.map { e -> EdgeLook in
             let seen = visible.map { $0.contains(e.a) && $0.contains(e.b) } ?? true, touch = selected == e.a || selected == e.b
-            return EdgeLook(a: UInt32(e.a), b: UInt32(e.b), light: !seen ? 0 : touch ? 0.95 : near == nil ? (data.nodes.count > 2000 ? 0.12 : e.suggested ? 0.16 : 0.34) : 0.07)
+            return EdgeLook(a: UInt32(e.a), b: UInt32(e.b), light: !seen ? 0 : touch || (e.tie != nil && near == nil) ? 0.95 : e.tie != nil ? 0.25 : near == nil ? (data.nodes.count > 2000 ? 0.12 : e.suggested ? 0.16 : 0.34) : 0.07, tie: e.tie.map { max(1, $0.color) } ?? 0)
         }
         nodeBuf = d.makeBuffer(bytes: n, length: n.count * MemoryLayout<NodeLook>.stride); edgeBuf = e.isEmpty ? nil : d.makeBuffer(bytes: e, length: e.count * MemoryLayout<EdgeLook>.stride)
         wake()
@@ -89,12 +94,21 @@ import NuzevaCore
         p.colorAttachments[0].clearColor = background; p.colorAttachments[0].loadAction = .clear
         guard let e = cb.makeRenderCommandEncoder(descriptor: p) else { return }
         if l.count > 0, let nodeBuf, let nodePipe, let edgePipe {
-            var u = U(m: camera.matrix(v.drawableSize), scale: Float(v.window?.backingScaleFactor ?? 2) * min(1.5, max(0.55, pow(camera.zoom, 0.4) * (l.count > 1500 ? 0.55 : 1))), dim: 1)
+            var u = U(m: camera.matrix(v.drawableSize), scale: Float(v.window?.backingScaleFactor ?? 2) * min(1.5, max(0.55, pow(camera.zoom, 0.4) * (l.count > 1500 ? 0.55 : 1))), dim: 1, view: SIMD2(Float(v.drawableSize.width), Float(v.drawableSize.height)))
             e.setVertexBuffer(l.positionBuffer, offset: 0, index: 0); e.setVertexBuffer(nodeBuf, offset: 0, index: 1); e.setVertexBytes(&u, length: MemoryLayout<U>.stride, index: 2)
-            if let edgeBuf { e.setRenderPipelineState(edgePipe); e.setVertexBuffer(edgeBuf, offset: 0, index: 3); e.drawPrimitives(type: .line, vertexStart: 0, vertexCount: 2, instanceCount: data.edges.count) }
+            if let edgeBuf { e.setRenderPipelineState(edgePipe); e.setVertexBuffer(edgeBuf, offset: 0, index: 3); let links = data.edges.firstIndex { $0.tie != nil } ?? data.edges.count
+                if links > 0 { e.drawPrimitives(type: .line, vertexStart: 0, vertexCount: 2, instanceCount: links) }
+                if links < data.edges.count { e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: data.edges.count - links, baseInstance: links) } }
             e.setRenderPipelineState(nodePipe); e.drawPrimitives(type: .point, vertexStart: 0, vertexCount: l.count)
         }
         e.endEncoding(); cb.present(d); cb.commit()
+    }
+    /// The rule connection under a point, when no note is.
+    public func tie(_ q: CGPoint, _ size: CGSize) -> GraphEdge.Tie? {
+        guard let l = layout else { return nil }; let m = camera.matrix(size); var best: (GraphEdge.Tie, Double)?
+        for e in data.edges { guard let t = e.tie, visible.map({ $0.contains(e.a) && $0.contains(e.b) }) ?? true else { continue }
+            let a = camera.project(l.position(e.a), size, matrix: m).point, b = camera.project(l.position(e.b), size, matrix: m).point, dx = b.x - a.x, dy = b.y - a.y, k = max(0, min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / max(1e-6, dx * dx + dy * dy))), d = hypot(a.x + dx * k - q.x, a.y + dy * k - q.y); if d < 7, d < best?.1 ?? 99 { best = (t, d) } }
+        return best?.0
     }
     public func hit(_ q: CGPoint, _ size: CGSize) -> Int? {
         guard let l = layout else { return nil }; let m = camera.matrix(size)

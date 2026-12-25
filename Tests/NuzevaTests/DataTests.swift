@@ -67,11 +67,7 @@ final class DataTests: XCTestCase {
     }
     func testWikiAdoptedFileIsNeverWritten() throws {
         let f = tempDir().appendingPathComponent("wiki.sqlite"); do { let db = try SQLite(f); for q in ["CREATE TABLE meta(key TEXT, value TEXT)", "INSERT INTO meta VALUES('articles','1')", "CREATE TABLE articles(rowid INTEGER PRIMARY KEY, wid INTEGER, title TEXT, url TEXT, abstract TEXT, text TEXT)", "CREATE VIRTUAL TABLE wiki_fts USING fts5(title, abstract, text)", "INSERT INTO articles VALUES(1, 9, 'Glacier', 'https://w.test/G', 'Ice that moves', 'A glacier is ice.')", "INSERT INTO wiki_fts(rowid,title,abstract,text) VALUES(1,'Glacier','Ice that moves','A glacier is ice.')", "PRAGMA wal_checkpoint(TRUNCATE)", "PRAGMA journal_mode=DELETE"] { _ = try db.run(q) } }
-        let h = try Hash.file(f), w = WikiLibrary(adopted: f, own: tempDir().appendingPathComponent("own.sqlite")); XCTAssertEqual(w.search("glacier").first?.title, "Glacier"); XCTAssertEqual(w.article("Glacier")?.text, "A glacier is ice."); XCTAssertEqual(w.count(), 1); XCTAssertEqual(try Hash.file(f), h); XCTAssertEqual(try fm.contentsOfDirectory(atPath: f.deletingLastPathComponent().path), ["wiki.sqlite"])
-    }
-    func testFakeYtDlp() async throws {
-        let t = tempDir().appendingPathComponent("yt"); put("#!/bin/sh\nprintf '{\"id\":\"v9\",\"title\":\"T\",\"channel\":\"C\",\"upload_date\":\"20261201\",\"duration\":60,\"subtitles\":{}}' > v9.info.json\nprintf 'WEBVTT\\n\\n00:00:01.000 --> 00:00:02.000\\nHello\\n' > v9.en.vtt\n", t); try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: t.path)
-        let v = try await YtDlp.fetch("https://www.youtube.com/@x", tool: t, skip: []); XCTAssertEqual(v.first?.published, "2026-12-01"); XCTAssertEqual(v.first?.lines.first?.text, "Hello")
+        let h = try Hash.file(f), w = WikiLibrary(adopted: f, own: tempDir().appendingPathComponent("own.sqlite")); XCTAssertEqual(w.search("glacier").first?.title, "Glacier"); XCTAssertEqual(try w.lookup("Glacier")?.text, "A glacier is ice."); XCTAssertEqual(w.count(), 1); XCTAssertEqual(try Hash.file(f), h); XCTAssertEqual(try fm.contentsOfDirectory(atPath: f.deletingLastPathComponent().path), ["wiki.sqlite"])
     }
     /// Runs only when the worker is built beside the tests and a small model is already on this Mac.
     func testRealModelAnswersAndCrashIsContained() async throws {

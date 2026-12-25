@@ -5,18 +5,6 @@ import NuzevaLibrary
 import NuzevaYTT
 @preconcurrency import NuzevaUI
 
-/// A stand-in for yt-dlp: writes info.json and captions for the videos named in FAKE_YT_IDS, honours --playlist-end and --download-archive.
-func fakeYtDlp(_ dir: URL, ids: [(String, String, String)], playlistTitle: String? = nil, channel: String = "Fixture Channel") throws -> URL {
-    let tool = dir.appendingPathComponent("fake-yt-dlp-\(UUID().uuidString.prefix(6))")
-    var s = "#!/bin/sh\nend=999; arch=\"\"\nwhile [ $# -gt 0 ]; do case \"$1\" in --playlist-end) end=$2; shift;; --download-archive) arch=$2; shift;; esac; shift; done\nn=0\n"
-    for (id, title, date) in ids {
-        s += "if [ $n -lt $end ] && ! grep -q \"youtube \(id)$\" \"$arch\" 2>/dev/null; then\n"
-        s += "printf '{\"id\":\"\(id)\",\"title\":\"\(title)\",\"channel\":\"\(channel)\",\"channel_id\":\"UCfixturefixturefixture0\",\"upload_date\":\"\(date)\",\"duration\":125,\"subtitles\":{\"en\":[{}]}\(playlistTitle.map { ",\"playlist_title\":\"\($0)\"" } ?? "")}' > \(id).info.json\n"
-        s += "printf 'WEBVTT\\n\\n00:00:01.000 --> 00:00:03.000\\nWelcome to \(title).\\n\\n00:00:04.000 --> 00:00:06.000\\nThe glacier is melting fast.\\n\\n00:01:05.000 --> 00:01:08.000\\nThanks for watching.\\n' > \(id).en.vtt\nfi\nn=$((n+1))\n"
-    }
-    put(s, tool); try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path); return tool
-}
-
 final class YTTTests: XCTestCase {
     func testRefsParseVideosPlaylistsChannelsAndHandles() {
         XCTAssertEqual(YTRefs.parse("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), YTRef(kind: .video, id: "dQw4w9WgXcQ", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
@@ -37,13 +25,13 @@ final class YTTTests: XCTestCase {
     func testOneOffVideoAndPlaylistFirstNSaveInLibraryFormatAndKeepExistingNotes() async throws {
         let vault = sampleVault(), before = treeHash(vault)
         let s = try makeStore("YTT", adopt: vault)
-        let y = YTTService(store: s)
-        let tool = try fakeYtDlp(tempDir("yt"), ids: [("aaaaaaaaaa1", "Talk one", "20261201"), ("aaaaaaaaaa2", "Talk two", "20261202"), ("aaaaaaaaaa3", "Talk three", "20261203"), ("aaaaaaaaaa4", "Talk four", "20261204")], playlistTitle: "Ice talks")
+        let yt = FakeYouTube(["aaaaaaaaaa1": .init("Talk one", "2026-12-01"), "aaaaaaaaaa2": .init("Talk two", "2026-12-02"), "aaaaaaaaaa3": .init("Talk three", "2026-12-03"), "aaaaaaaaaa4": .init("Talk four", "2026-12-04")]), y = YTTService(store: s, transport: yt, pace: .test(), auth: { .none })
+        let tool = try fakeYtDlp(tempDir("yt"), list: yt.order, title: "Ice talks")
         var o = YTTService.GrabOptions(); o.first = 2
         let one = await y.grab("https://www.youtube.com/watch?v=aaaaaaaaaa1", o, tool: tool)
         XCTAssertTrue(one.ok, one.message); XCTAssertEqual(one.saved.count, 1); XCTAssertTrue(one.saved[0].hasPrefix("30 Resources/YouTube/One-Off/"), one.saved[0])
         let text = try s.vault.text(one.saved[0]), f = FrontMatter(text)
-        XCTAssertEqual(f.string("video_id"), "aaaaaaaaaa1"); XCTAssertEqual(f.string("channel"), "Fixture Channel"); XCTAssertEqual(f.string("ytt_origin"), "one-off"); XCTAssertTrue(f.list("tags").contains("one-off"))
+        XCTAssertEqual(f.string("video_id"), "aaaaaaaaaa1"); XCTAssertEqual(f.string("channel"), "Fixture Channel"); XCTAssertEqual(f.string("ytt_origin"), "one-off"); XCTAssertEqual(f.string("transcript_source"), "innertube"); XCTAssertEqual(f.string("published"), "2026-12-01"); XCTAssertTrue(f.list("tags").contains("one-off"))
         XCTAssertTrue(text.contains("- [00:00:01](https://www.youtube.com/watch?v=aaaaaaaaaa1&t=1s) Welcome to Talk one. ^s0000"), text)
         let again = await y.grab("aaaaaaaaaa1", o, tool: tool); XCTAssertTrue(again.message.contains("already"), again.message); XCTAssertEqual(try s.vault.text(one.saved[0]), text)
         o.follow = true
@@ -54,7 +42,7 @@ final class YTTTests: XCTestCase {
         let after = treeHash(s.vault.root)
         for (p, h) in before { XCTAssertEqual(after[p], h, "existing note changed: \(p)") }
         let bad = await y.grab("not a link", o, tool: tool); XCTAssertFalse(bad.ok)
-        let none = await y.grab("aaaaaaaaaa2", o, tool: nil); XCTAssertFalse(none.ok); XCTAssertTrue(none.message.contains("yt-dlp"))
+        o.follow = false; let none = await y.grab("aaaaaaaaaa3", o, tool: nil); XCTAssertTrue(none.ok, "a single video needs no yt-dlp: \(none.message)")
     }
 
     func testFollowPauseResumeRemoveAndTakeoutCSVAndZip() async throws {
@@ -170,9 +158,8 @@ final class YTTTests: XCTestCase {
         let notes = BrainIndex(vault: v, files: try v.scan()).notes.values.filter(\.isTranscript)
         XCTAssertFalse(notes.isEmpty)
         for n in notes { let t = Transcript(note: n, text: try v.text(n.path)); let it = YTTSearch.item(note: n, text: try v.text(n.path), lines: t.lines.count); XCTAssertFalse(it.videoID.isEmpty); XCTAssertFalse(t.lines.isEmpty) }
-        let y = YTTService(store: s)
-        let tool = try fakeYtDlp(tempDir("yt"), ids: [("bbbbbbbbbb1", "Demo talk", "20261205")], channel: "Demo Channel")
-        let r = await y.grab("bbbbbbbbbb1", YTTService.GrabOptions(), tool: tool); XCTAssertEqual(r.saved.count, 1)
+        let y = YTTService(store: s, transport: FakeYouTube(["bbbbbbbbbb1": .init("Demo talk", "2026-12-05", channel: "Demo Channel")]), pace: .test(), auth: { .none })
+        let r = await y.grab("bbbbbbbbbb1", YTTService.GrabOptions(), tool: nil); XCTAssertEqual(r.saved.count, 1)
         let after = treeHash(v.root); for (p, h) in before { XCTAssertEqual(after[p], h, p) }
         // The Library reads the new note like any adopted one.
         let n = BrainIndex(vault: v, files: try v.scan()).notes[r.saved[0]]!; XCTAssertTrue(n.isTranscript)
@@ -183,8 +170,8 @@ final class YTTTests: XCTestCase {
 @MainActor final class YTTEngineTests: XCTestCase {
     var live: [Engine] = []
     override func tearDown() async throws { live.forEach { $0.stop() }; live = [] }
-    func engine(_ n: String, vault: URL? = nil) async throws -> Engine {
-        let h = tempDir(n), p = AppPaths(home: h.appendingPathComponent("home")), e = Engine(paths: p, headless: true, name: n, http: StubHTTP()); live.append(e)
+    func engine(_ n: String, vault: URL? = nil, yt: FakeYouTube = FakeYouTube([:])) async throws -> Engine {
+        let h = tempDir(n), p = AppPaths(home: h.appendingPathComponent("home")), e = Engine(paths: p, headless: true, name: n, http: StubHTTP()); live.append(e); e.yttTransport = yt; e.yttPace = .test()
         try await e.use(try DataStore.create(paths: p, dataFolder: h.appendingPathComponent("Nuzeva"), adoptVault: vault, device: n), port: 0, browse: false, loops: false)
         try? await Task.sleep(nanoseconds: 100_000_000); await until("index") { !e.indexing }; return e
     }
@@ -192,11 +179,11 @@ final class YTTTests: XCTestCase {
 
     /// A headless Primary runs a due YTT schedule from its own loop and the new note reaches a linked client.
     func testHeadlessPrimaryRunsScheduleAndClientReceivesTranscript() async throws {
-        let p = try await engine("YTTP", vault: sampleVault()), c = try await engine("YTTC")
+        let p = try await engine("YTTP", vault: sampleVault(), yt: FakeYouTube(["cccccccccc1": .init("Scheduled talk", "2026-12-20")])), c = try await engine("YTTC")
         let y = try XCTUnwrap(p.yttService)
         var s = try await y.follow("@scheduledchannel"); s.scheduleOn = true; s.mode = "interval"; s.everyMinutes = 60
         _ = try await y.saveSchedule(s); p.reloadYTT()
-        let tool = try fakeYtDlp(tempDir("yt"), ids: [("cccccccccc1", "Scheduled talk", "20261220")])
+        let tool = try fakeYtDlp(tempDir("yt"), list: [("cccccccccc1", "Scheduled talk")])
         setenv("NUZEVA_YTDLP", tool.path, 1); defer { unsetenv("NUZEVA_YTDLP") }
         XCTAssertTrue(p.headless)
         await p.runYTTDue(now: Date())
@@ -215,11 +202,40 @@ final class YTTTests: XCTestCase {
     }
 
     func testPausedAllStopsSchedules() async throws {
-        let p = try await engine("YTTPause"), y = try XCTUnwrap(p.yttService)
+        let p = try await engine("YTTPause", yt: FakeYouTube(["dddddddddd1": .init("Paused talk", "2026-12-20")])), y = try XCTUnwrap(p.yttService)
         var s = try await y.follow("@paused"); s.scheduleOn = true; _ = try await y.saveSchedule(s)
         try await y.setPausedAll(true)
-        let tool = try fakeYtDlp(tempDir("yt"), ids: [("dddddddddd1", "Paused talk", "20261220")])
-        let notes = await y.runDue(tool: tool); XCTAssertTrue(notes.isEmpty)
+        let notes = await y.runDue(tool: nil); XCTAssertTrue(notes.isEmpty)
         let got = await p.yttItems(); XCTAssertFalse(got.contains { $0.0.title == "Paused talk" })
+    }
+
+    /// A client keeps no queue. Its Run goes to the Primary, and its own sign-in choice is never used.
+    func testClientRunsOnThePrimaryAndCopiesItsQueue() async throws {
+        let yt = FakeYouTube(["eeeeeeeeee1": .init("Primary talk", "2026-12-20")]), mine = FakeYouTube([:])
+        let p = try await engine("YTTRunP", yt: yt), c = try await engine("YTTRunC", yt: mine)
+        p.showCode(); try await c.join(nil, address: "127.0.0.1", port: try XCTUnwrap(p.link).port, code: try XCTUnwrap(p.pairCode).digits)
+        await until("the client is linked") { c.sync.connected && !c.isPrimary }
+        c.local.youtubeAuthMode = "browser"; c.local.youtubeAuthBrowser = "firefox"
+        XCTAssertTrue(p.yttRunsHere); XCTAssertFalse(c.yttRunsHere)
+        let r = await c.yttGrab("eeeeeeeeee1", YTTService.GrabOptions()); XCTAssertTrue(r.ok, r.message); XCTAssertEqual(r.saved.count, 1)
+        XCTAssertTrue(mine.log.isEmpty, "the client asked YouTube itself"); XCTAssertFalse(yt.log.isEmpty)
+        await until("the note reaches the client") { c.index.notes.values.contains { $0.title == "Primary talk" } }
+        await c.pullYTT(); XCTAssertEqual(c.yttStatus.jobs.map(\.id), ["eeeeeeeeee1"]); XCTAssertEqual(c.yttStatus.jobs.first?.client, "ANDROID"); XCTAssertFalse(c.yttStatus.signIn, "the client's choice does not count")
+        let file = try XCTUnwrap(c.store).dataURL.appendingPathComponent(YTTQueueFile.name); XCTAssertFalse(fm.fileExists(atPath: file.path))
+        // With the Primary away the client says so and does not download by itself.
+        p.stop(); await until("the client sees that") { !c.sync.connected }
+        let away = await c.yttGrab("eeeeeeeeee2", YTTService.GrabOptions()); XCTAssertFalse(away.ok); XCTAssertTrue(away.message.contains("Primary"), away.message); XCTAssertTrue(mine.log.isEmpty)
+    }
+
+    /// The Library's sync uses the same queue, and one channel's Run updates the page's Last run.
+    func testLibrarySyncUsesTheSameQueueAndRunSetsLastRun() async throws {
+        let p = try await engine("YTTLib", yt: FakeYouTube(["ffffffffff1": .init("Library talk", "2026-12-20")]))
+        setenv("NUZEVA_YTDLP", try fakeYtDlp(tempDir("yt"), list: [("ffffffffff1", "Library talk")]).path, 1); defer { unsetenv("NUZEVA_YTDLP") }
+        p.put(TranscriptChannel(id: "l1", name: "Library channel", url: "https://www.youtube.com/@librarychannel")); XCTAssertNil(p.yttSettings.lastRun)
+        let said = try await p.syncTranscripts(); XCTAssertTrue(said.contains("1 new"), said)
+        XCTAssertEqual(p.yttStatus.jobs.first?.source ?? "", "channel:@librarychannel"); XCTAssertNotNil(p.channels.first?.lastSync)
+        let one = try await XCTUnwrap(p.yttService).follow("@single"); p.reloadYTT(); let before = p.yttSettings.lastRun
+        try? await Task.sleep(nanoseconds: 20_000_000); _ = await p.yttRun(one.id)
+        XCTAssertNotEqual(p.yttSettings.lastRun, before); XCTAssertTrue(p.yttSettings.lastNote.hasPrefix("@single") || p.yttSettings.lastNote.contains("new"), p.yttSettings.lastNote)
     }
 }
