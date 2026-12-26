@@ -13,13 +13,14 @@ Nuzeva is a native macOS app for Apple Silicon. It brings together notes, news, 
 - **Desktop only.** There is no web interface. To use Nuzeva on another Mac, install Nuzeva there; a remote Mac joins only as a local client.
 - **No password.** Nothing uses `sudo` or asks for the Mac's password. macOS may still ask you to allow access to folders, external drives or the local network.
 
-Current version: 1.0.0, build 26 (prerelease).
+Current version: 1.1.0, build 28.
 
 ## Contents
 
 - [Highlights](#highlights)
 - [Features](#features)
 - [Tab-by-tab guide](#tab-by-tab-guide)
+- [Moving to another Mac](#moving-to-another-mac)
 - [First run](#first-run)
 - [Roles: Primary and clients](#roles-primary-and-clients)
 - [Headless Primary and the command line](#headless-primary-and-the-command-line)
@@ -127,7 +128,7 @@ YTT grabs YouTube transcripts, follows channels, and keeps an inbox of new trans
 
 ### Systems and Settings
 
-Systems lists the linked Macs, shows a 6-digit code for linking another Mac, and installs Nuzeva on another Mac over SSH. Settings shows where the data, vault and Wikipedia library live, what was adopted, the local models, sources, appearance and acknowledgements. The Systems tab is described here without a screenshot.
+Systems lists the linked Macs, shows a 6-digit code for linking another Mac, and installs Nuzeva on another Mac over SSH. Settings shows where the data, vault and Wikipedia library live, what was adopted, the local models, sources, appearance and acknowledgements. Settings, Data & Backup, exports and imports a .nuzevabundle so settings, desk records and notes can move to another Mac. The Systems tab is described here without a screenshot.
 
 | Settings |
 | --- |
@@ -168,6 +169,23 @@ Build 26 makes the Graph easier to read. Nodes and lines use brighter colors in 
 | Note with no direct links, Dark |
 | --- |
 | ![Graph: a note with no direct links, showing No direct links and notes it could connect to, Dark](docs/screenshots/graph-zero-link-dark.png) |
+
+
+## Moving to another Mac
+
+Settings, Data & Backup, Export writes one .nuzevabundle file with the settings, desk records and notes you tick. Import on another Mac shows what would change before anything does, then merges or replaces. A backup is taken first, so one click undoes the import.
+
+The file is a plain ZIP and is not encrypted. It never holds machine paths, Mac names, link identity, pairing, passcodes or Keychain keys. If a note or item you export contains a Mac name, your account name, a private file path or a key, the export stops, no file is written, and Nuzeva lists what to change. It never rewrites a note. Secret notes are left out unless you unlock and tick them. A Mac linked as a Client cannot import; import on its Primary.
+
+These pictures use made-up demo data and were taken with 1.1.0.
+
+| Data & Backup, Dark | Export, Light |
+| --- | --- |
+| ![Settings, Data & Backup, Dark](docs/screenshots/v110-data-backup-dark.png) | ![Export Nuzeva Data, Light](docs/screenshots/v110-export-sheet-light.png) |
+
+| Import preview, Dark | Import preview, Light |
+| --- | --- |
+| ![Import preview, Dark](docs/screenshots/v110-import-preview-dark.png) | ![Import preview, Light](docs/screenshots/v110-import-preview-light.png) |
 
 ## First run
 
@@ -404,7 +422,7 @@ The bundled yt-dlp executable is a separate program under GPLv3+. Nuzeva runs it
 [NOTICE.md](NOTICE.md) lists every bundled or linked dependency and asset with its license:
 
 - Swift packages resolved by Swift Package Manager (MLX Swift, MLX Swift LM, Swift Hugging Face, Swift Transformers and their dependencies). Their license texts are in `LICENSES/`.
-- The bundled yt-dlp executable (GPLv3+). Its notices and full corresponding source are in `Vendor/licenses/` and ship inside the app at `Nuzeva.app/Contents/Resources/Licenses/yt-dlp/`. Settings > Acknowledgements > "Licenses and source" shows them in the app.
+- The bundled yt-dlp executable (GPLv3+). Its notices and full corresponding source are in `Vendor/licenses/` and ship inside the app at `Nuzeva.app/Contents/Resources/LICENSES/yt-dlp/`. Settings > Acknowledgements > "Licenses and source" shows them in the app.
 - Base map images and country shapes, credited in [`Resources/World/CREDITS.md`](Resources/World/CREDITS.md).
 
 ## Credits and background

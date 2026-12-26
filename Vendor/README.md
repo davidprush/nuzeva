@@ -23,7 +23,7 @@ Nuzeva's own license is therefore unchanged.
 
 ## Notices and corresponding source
 
-`scripts/build_dmg.sh` copies `Vendor/licenses/` into `Nuzeva.app/Contents/Resources/Licenses/yt-dlp/`
+`scripts/build_dmg.sh` copies `Vendor/licenses/` into `Nuzeva.app/Contents/Resources/LICENSES/yt-dlp/`
 and checks that every file arrived. The Settings tab shows an Acknowledgements panel that names yt-dlp 2026.12.12,
 its license and this folder. Its "Licenses and source" sheet lists the notice files and every source archive
 that is actually in the folder.

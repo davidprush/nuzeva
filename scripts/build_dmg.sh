@@ -22,17 +22,19 @@ WANT="$(awk '$2 == "yt-dlp_macos" {print $1}' "$ROOT/Vendor/yt-dlp-SHA2-256SUMS"
 [ -n "$WANT" ] && [ "$WANT" = "$GOT" ] || { echo "Vendor/yt-dlp does not match the published checksum" >&2; exit 1; }
 cp "$YTDLP" "$APP/Contents/Helpers/yt-dlp"; chmod 755 "$APP/Contents/Helpers/yt-dlp"
 # License notices and corresponding source for the bundled yt-dlp executable (GPLv3+). See Vendor/README.md.
-LIC="$ROOT/Vendor/licenses"; DST="$APP/Contents/Resources/Licenses/yt-dlp"
+LIC="$ROOT/Vendor/licenses"; DST="$APP/Contents/Resources/LICENSES/yt-dlp"
 for f in GPL-3.0.txt yt-dlp-LICENSE-Unlicense.txt yt-dlp-THIRD_PARTY_LICENSES.txt SOURCE-OFFER.txt SOURCES.txt $(cd "$LIC" && ls source/* | tr '\n' ' '); do
   [ -s "$LIC/$f" ] || { echo "Vendor/licenses/$f is missing" >&2; exit 1; }
 done
-mkdir -p "$DST/source"; cp "$LIC/GPL-3.0.txt" "$LIC/yt-dlp-LICENSE-Unlicense.txt" "$LIC/yt-dlp-THIRD_PARTY_LICENSES.txt" "$LIC/SOURCE-OFFER.txt" "$LIC/SOURCES.txt" "$DST/"; cp "$LIC/source/"* "$DST/source/"
+rm -rf "$APP/Contents/Resources/Licenses"; mkdir -p "$DST/source"; cp "$LIC/GPL-3.0.txt" "$LIC/yt-dlp-LICENSE-Unlicense.txt" "$LIC/yt-dlp-THIRD_PARTY_LICENSES.txt" "$LIC/SOURCE-OFFER.txt" "$LIC/SOURCES.txt" "$DST/"; cp "$LIC/source/"* "$DST/source/"
 # Every source archive named in SOURCES.txt must be in the app.
 for f in "$LIC/source/"*; do cmp -s "$f" "$DST/source/$(basename "$f")" || { echo "License source $(basename "$f") was not copied" >&2; exit 1; }; done
-# Nuzeva's own license, the notice and the license of every linked package. macOS file names ignore case, so LICENSES/ goes into Licenses/.
+# Nuzeva's own license, the notice and the license of every linked package. The folder is spelled LICENSES, as in the repo.
 RES="$APP/Contents/Resources"
 for f in LICENSE NOTICE; do [ -s "$ROOT/$f" ] || { echo "$f is missing" >&2; exit 1; }; cp "$ROOT/$f" "$RES/$f"; done
-cp "$ROOT/LICENSES/"*.txt "$RES/Licenses/"
+cp "$ROOT/LICENSES/"* "$RES/LICENSES/"
+ls "$RES" | grep -qx LICENSES || { echo "The license folder is not spelled LICENSES" >&2; exit 1; }
+for f in LICENSE NOTICE $(cd "$ROOT" && ls LICENSES/*); do cmp -s "$ROOT/$f" "$RES/$f" || { echo "$f in the app differs from the repo" >&2; exit 1; }; done
 
 LIB="$BIN/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
 [ -s "$LIB" ] || LIB="$(find "$BIN/" -name '*.metallib' -type f | head -1)"
@@ -67,6 +69,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSArchitecturePriority</key><array><string>arm64</string></array>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>Nuzeva finds and links your own Macs over Thunderbolt, Ethernet or Wi-Fi.</string>
+  <key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Nuzeva Bundle</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Owner</string><key>LSItemContentTypes</key><array><string>com.nuzeva.bundle</string></array></dict></array>
+  <key>UTExportedTypeDeclarations</key><array><dict><key>UTTypeIdentifier</key><string>com.nuzeva.bundle</string><key>UTTypeDescription</key><string>Nuzeva Bundle</string><key>UTTypeConformsTo</key><array><string>public.zip-archive</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>nuzevabundle</string></array></dict></dict></array>
   <key>NSBonjourServices</key><array><string>_nuzeva._tcp</string></array>
 </dict></plist>
 PLIST

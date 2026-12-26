@@ -101,5 +101,26 @@ public final class DeskStore: @unchecked Sendable {
         let back = lock.withLock { old.filter { r in let c = records[r.kind]?[r.id]; return c?.body != r.body || c?.deleted != r.deleted } }
         return back.isEmpty ? 0 : try merge(back.map { var r = $0; r.updated = now; r.device = device; return r })
     }
+    /// Writes these records whatever is here now, as changes made on this Mac, so linked Macs follow. A record's own date is kept unless
+    /// the one it replaces is as new. Either all of them are stored or none.
+    @discardableResult
+    public func overwrite(_ incoming: [DeskRecord]) throws -> [DeskRecord] {
+        guard writable else { throw NuzevaError("The data drive is not connected, so nothing can be changed right now.") }
+        var out: [DeskRecord] = []
+        let touched = Set(incoming.map(\.kind))
+        guard touched.allSatisfy({ $0.range(of: "^[a-z][a-z0-9-]{0,40}$", options: .regularExpression) != nil }) else { throw NuzevaError("That kind of item is not allowed.") }
+        try lock.withLock {
+            let before = records, was = counter
+            for r in incoming {
+                counter += 1
+                var n = r; n.rev = counter; n.device = device
+                if let mine = records[r.kind]?[r.id] { n.updated = max(r.updated, mine.updated.addingTimeInterval(0.001)) }
+                records[r.kind, default: [:]][r.id] = n; out.append(n)
+            }
+            do { for k in touched.sorted() { try persist(k) } } catch { records = before; counter = was; for k in touched { try? persist(k) }; throw error }
+        }
+        touched.forEach { onChange?($0) }
+        return out
+    }
     public func switchFolder(_ url: URL) { lock.withLock { folder = url; load() } }
 }

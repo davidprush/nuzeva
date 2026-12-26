@@ -2,7 +2,18 @@
 
 All notable changes to Nuzeva are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-Nuzeva is at version 1.0.0. The build number is the number of commits in the build, so each build can be told apart.
+Nuzeva 1.1.0 is build 28. Earlier releases were 1.0.0 prereleases, told apart by build number.
+
+## [1.1.0] - 2026-12-26
+
+Build 28.
+
+### Added
+
+- Export and import: Settings, Data & Backup writes one .nuzevabundle with the settings, desk records and notes you tick, in JSON, Markdown, OPML or the backup archive.
+- Import shows what would change before anything does, then merges or replaces. A backup is taken first, so one click undoes the import.
+- The bundle is a plain ZIP and is not encrypted. It never holds machine paths, Mac names, link identity, pairing, passcodes or Keychain keys.
+- If a note or item you export contains a Mac name, an account name, a private file path or a key, the export stops, no file is written, and Nuzeva lists every item to change. It does not rewrite a note.
 
 ## [1.0.0 build 26] - 2026-12-26
 

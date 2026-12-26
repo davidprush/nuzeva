@@ -69,6 +69,7 @@ struct SettingsTab: View {
                 Stack.part(250, 0.8) { Panel("Data location", e.storeState == .ready ? (v?.isInternal == false ? "external" : "internal") : "away", trailing: { Pill(e.storeState == .ready ? "Ready" : "Read-only", e.storeState == .ready ? C.green : C.amber) }) { VStack(alignment: .leading, spacing: 8) {
                     path("Data", s?.config.data.resolve()?.path ?? s?.config.data.path ?? ""); path("Vault", s?.config.vault.resolve()?.path ?? s?.config.vault.path ?? ""); path("Library", s?.config.wiki?.path ?? "none adopted"); if let v { path("Drive", "\(v.name), \(v.format), \(Bytes.text(v.free)) free") }
                     if let m = moving { ProgressView(value: m).tint(C.blue); Small("Copying and checking every file.") } else { HStack { Btn("Move\u{2026}") { move() }; Btn("Show in Finder") { if let s { NSWorkspace.shared.open(s.dataURL) } } }; if s?.config.vaultAdopted == true { Small("The adopted vault stays where it is. Move changes the data folder only.") } } } } },
+                Stack.part(330, 1.2) { DataBackupPanel(m: e.portability) },
                 Stack.part(110, 0) { Panel("If a drive is unplugged") { Small(s?.mirrors == true ? "This Mac keeps a copy of notes and desk data, so you can still read everything. Saving waits until the drive is back. Nothing is written where the drive was." : "Your data is on the internal drive, so this does not apply. On an external drive, Nuzeva keeps a readable copy here.", C.text) } },
                 Stack.part(220, 1.2) { Panel("Snapshots", "\(e.snapshots.count)", pad: false, trailing: { Btn("Take one now", .main) { e.attempt("Snapshot taken and checked.") { try await e.snapshot("by hand") } } }) { if e.snapshots.isEmpty { Empty("None yet", "One is taken every night at 02:00.") } else { Scroll { ForEach(e.snapshots) { x in HStack { Line(title: Clock.format(x.at, "EEE, MMM d, HH:mm"), sub: "\(x.reason) \u{00B7} \(x.files.count) files\(x.verified ? " \u{00B7} checked" : "")", dot: x.verified ? C.green : C.amber, lines: 1); Btn("Restore") { back = x } }.padding(.trailing, 8); Rule() } } } } }]) },
             Col("Adopt and sources", min: 340, weight: 1) { Stack([
@@ -108,7 +109,7 @@ enum Licenses {
         var roots: [URL] = []
         if let r = Bundle.main.resourceURL { roots.append(r) }
         if let x = Bundle.main.executableURL?.resolvingSymlinksInPath() { var d = x.deletingLastPathComponent(); for _ in 0..<5 { roots.append(d.appendingPathComponent("Contents/Resources")); roots.append(d.appendingPathComponent("Vendor")); d = d.deletingLastPathComponent() } }
-        for r in roots { for rel in ["Licenses/yt-dlp", "licenses"] { let u = r.appendingPathComponent(rel); if FileManager.default.fileExists(atPath: u.appendingPathComponent("GPL-3.0.txt").path) { return u } } }
+        for r in roots { for rel in ["LICENSES/yt-dlp", "licenses"] { let u = r.appendingPathComponent(rel); if FileManager.default.fileExists(atPath: u.appendingPathComponent("GPL-3.0.txt").path) { return u } } }
         return nil
     }
     static let files: [(String, String)] = [

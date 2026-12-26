@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 
 public enum Nuzeva {
-    public static let version = "1.0.0"
+    public static let version = "1.1.0"
     public static let build = "1"
     public static let bundleID = "com.nuzeva.app"
     public static let port: UInt16 = 48021

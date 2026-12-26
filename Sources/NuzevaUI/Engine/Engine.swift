@@ -108,6 +108,8 @@ public struct WorldCache: Codable, Sendable {
     /// Tests answer prompts here, so no test starts a model.
     public var answerer: (@Sendable (_ system: String, _ prompt: String, _ max: Int) async throws -> Generated)?
 
+    /// Export, import and undo, as the Data & Backup panel shows them.
+    public private(set) lazy var portability = PortabilityModel(self)
     public private(set) var search: SearchIndex?, wiki: WikiLibrary?
     public let worker = ModelWorker()
     let http: HTTPFetching
@@ -136,6 +138,12 @@ public struct WorldCache: Codable, Sendable {
         try? SafeFile.save(l, to: url)
         return l
     }
+    var prefsWritable: Bool { !prefsUnreadable }
+    /// Takes the settings file an import or an undo wrote, byte for byte. A file that could not be read at launch stays untouched.
+    func takePrefs(_ d: Data) throws {
+        guard !prefsUnreadable else { throw NuzevaError("The settings file on this Mac could not be read, so settings were not changed.") }
+        local = try Coding.decoder.decode(LocalPrefs.self, from: d); try SafeFile.write(d, to: paths.file("ui.json"))
+    }
     public var hasStore: Bool { DataStore.exists(paths) }
     public var macName: String { name ?? MacInfo.current().name }
     public var isPrimary: Bool { link?.isPrimary ?? true }
@@ -156,7 +164,7 @@ public struct WorldCache: Codable, Sendable {
         l.onStatus = { [weak self] in Task { @MainActor in self?.pullLink() } }
         l.onVaultChanged = { [weak self] in Task { @MainActor in self?.reindex() } }
         l.onRequest = { [weak self] m in try await self?.answer(m) }
-        try await l.start(browse: browse); pullLink(); refreshModels(); ready = true; reindex()
+        try await l.start(browse: browse); pullLink(); refreshModels(); ready = true; reindex(); portability.opened()
         if loops { loop = Task { [weak self] in while !Task.isCancelled { await self?.tick(); try? await Task.sleep(nanoseconds: 5_000_000_000) } } }
     }
     public func stop() { loop?.cancel(); loop = nil; closeYTT(); analysisJob?.cancel(); link?.stop(); link = nil; store = nil; ready = false; Task { [worker] in await worker.stop() } }

@@ -206,6 +206,20 @@ public final class VersionStore: @unchecked Sendable {
             try? SafeFile.save(list, to: log(path))
         }
     }
+    /// Adds earlier versions from somewhere else, in date order. Versions already here are left alone. Returns how many were new.
+    public func absorb(_ found: [(at: Date, data: Data)], path: String, origin: String) -> Int {
+        lock.withLock {
+            var list = SafeFile.load([Entry].self, from: log(path)) ?? [], n = 0
+            for f in found {
+                let sha = Hash.sha256(f.data); if list.contains(where: { $0.sha == sha }) { continue }
+                let o = object(sha)
+                if !FileManager.default.fileExists(atPath: o.path) { guard let packed = f.data.isEmpty ? Data() : try? (f.data as NSData).compressed(using: .lzfse) as Data, (try? SafeFile.write(packed, to: o)) != nil else { continue } }
+                list.append(Entry(path: path, sha: sha, at: f.at, origin: origin)); n += 1
+            }
+            if n > 0 { try? SafeFile.save(list.sorted { $0.at < $1.at }, to: log(path)) }
+            return n
+        }
+    }
     public func entries(_ path: String) -> [Entry] { lock.withLock { (SafeFile.load([Entry].self, from: log(path)) ?? []).reversed() } }
     public func data(_ sha: String) -> Data? {
         guard let packed = try? Data(contentsOf: object(sha)) else { return nil }

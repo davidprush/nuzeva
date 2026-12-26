@@ -96,6 +96,8 @@ final class HotKey { private var ref: EventHotKeyRef?, handler: EventHandlerRef?
 
 final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) { MainActor.assumeIsolated { AppHost.shared.boot(); NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true); if let s = ProcessInfo.processInfo.environment["NUZEVA_SIZE"]?.split(separator: "x").compactMap({ Double($0) }), s.count == 2 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if let w = NSApp.windows.first(where: \.canBecomeMain) { w.setFrame(NSRect(x: 20, y: 20, width: s[0], height: s[1]), display: true); w.orderFrontRegardless() } } } } }
+    /// Double-clicking a .nuzevabundle opens its preview. Nothing is imported until you say so.
+    func application(_ a: NSApplication, open urls: [URL]) { MainActor.assumeIsolated { guard let u = urls.first(where: { $0.pathExtension.lowercased() == "nuzevabundle" }) else { return }; AppHost.shared.nav.tab = .settings; AppHost.shared.engine.portability.open(u) } }
     // The Primary keeps serving other Macs when its window is closed. Quit from the menu to stop it.
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
 }
