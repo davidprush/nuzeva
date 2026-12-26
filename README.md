@@ -13,7 +13,7 @@ Nuzeva is a native macOS app for Apple Silicon. It brings together notes, news, 
 - **Desktop only.** There is no web interface. To use Nuzeva on another Mac, install Nuzeva there; a remote Mac joins only as a local client.
 - **No password.** Nothing uses `sudo` or asks for the Mac's password. macOS may still ask you to allow access to folders, external drives or the local network.
 
-Current version: 1.0.0, build 25 (prerelease).
+Current version: 1.0.0, build 26 (prerelease).
 
 ## Contents
 
@@ -64,7 +64,7 @@ The screenshots use made-up demo data. The HUD in Dark and Light was taken with 
 | MARKETS | Watchlist, chart, holdings and alerts |
 | DAY | Today, week, automations and history |
 | BRAIN | Notes in PARA folders, editor, backlinks, tags, search and the Connections panel |
-| GRAPH | 3D graph of your notes: the whole vault, a local view and growth over time |
+| GRAPH | 3D graph of your notes: vivid colors, color by group, cluster, connections or recency, hubs, bridges, isolated notes, and clusters you can focus |
 | LIBRARY | Transcripts, the offline Wikipedia library with its article reader, and files |
 | YTT | YouTube transcripts: one-off and playlist grabs, followed channels and schedules, inbox, advanced and saved searches, and Google Takeout import |
 | ASSISTANT | Questions about your notes, chat and ideas |
@@ -157,6 +157,18 @@ Build 25 adds a full reader for the offline Wikipedia library, with find in arti
 | --- | --- |
 | ![Settings: Second Brain connection rules, Dark](docs/screenshots/settings-rules-dark.png) | ![Settings: Second Brain connection rules, Light](docs/screenshots/settings-rules-light.png) |
 
+### Build 26: Graph colors and insights
+
+Build 26 makes the Graph easier to read. Nodes and lines use brighter colors in Dark, Light, HUDdy and HUDdy Slate, and lines are colored by kind: direct links, transcript links, suggested links and rule connections. Nodes grow with how many links they have, and the busiest notes get a halo. Color by can switch between Group, Cluster, Connections and Recency. The Insights list shows top hubs, bridge notes and isolated notes, and a cluster can be focused on its own. Selecting a note with no direct links now says "No direct links" and offers notes it could connect to. These pictures use made-up demo data and were taken with build 26.
+
+| Graph, Dark | Graph, Light |
+| --- | --- |
+| ![Graph: 3D brain graph with brighter colors, Dark](docs/screenshots/graph-insights-dark.png) | ![Graph: 3D brain graph with brighter colors, Light](docs/screenshots/graph-insights-light.png) |
+
+| Note with no direct links, Dark |
+| --- |
+| ![Graph: a note with no direct links, showing No direct links and notes it could connect to, Dark](docs/screenshots/graph-zero-link-dark.png) |
+
 ## First run
 
 The setup screen offers three ways to begin:
@@ -243,7 +255,7 @@ Each module is its own Swift target. Lower modules do not depend on the window.
 | NuzevaHazards | Earthquakes, volcanoes and storms from public feeds | NuzevaCore |
 | NuzevaMarkets | Quotes and charts from several sources | NuzevaCore |
 | NuzevaWorld | Metal globe and map geometry | NuzevaCore |
-| NuzevaGraph | Metal brain graph layout and view | NuzevaCore |
+| NuzevaGraph | Metal brain graph: layout, colors for every look, hubs, bridges, clusters and what lights up | NuzevaCore |
 | NuzevaLibrary | Transcripts, caption formats and the offline Wikipedia library | NuzevaCore, NuzevaStore, NuzevaBrain |
 | NuzevaBrief | Saving a brief as a note, recorded feedback, guidance for the next brief, export | NuzevaCore, NuzevaBrain |
 | NuzevaConnect | Connection rules, candidate pairs, groups, findings with checked quotes | NuzevaCore, NuzevaBrain |

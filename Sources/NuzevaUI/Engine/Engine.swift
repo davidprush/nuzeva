@@ -218,10 +218,10 @@ public struct WorldCache: Codable, Sendable {
     public func reindex() {
         guard let s = store else { return }
         if indexing { reindexWanted = true; return }
-        indexing = true; let old = index, find = search, vault = s.vault
+        indexing = true; let old = index, find = search, vault = s.vault, model = local.searchModel
         Task.detached(priority: .utility) {
             let files = try? vault.scan(), next = files.map { BrainIndex(vault: vault, files: $0, previous: old) }
-            if let next { try? find?.update(next) }
+            if let next { try? find?.update(next); find?.prepareGraph(next, model: model) }
             await MainActor.run { if let next { self.index = next; self.dropUnreadableInsights() }; self.indexing = false; if self.reindexWanted { self.reindexWanted = false; self.reindex() } }
         }
     }

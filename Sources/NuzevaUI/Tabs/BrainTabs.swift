@@ -2,7 +2,6 @@ import SwiftUI
 import NuzevaCore
 import NuzevaStore
 import NuzevaBrain
-import NuzevaGraph
 import NuzevaLibrary
 import NuzevaConnect
 
@@ -81,75 +80,6 @@ struct LocalGraph: View { @EnvironmentObject var e: Engine; @EnvironmentObject v
     var body: some View { let n = e.index.neighbours(path).filter { e.note($0) != nil }.prefix(10); if n.isEmpty { Empty("No links yet") } else { GeometryReader { g in let c = CGPoint(x: g.size.width / 2, y: g.size.height / 2), at = n.enumerated().map { i, p -> (String, CGPoint) in let a = Double(i) / Double(n.count) * 2 * .pi - 2.4; return (p, CGPoint(x: c.x + cos(a) * g.size.width * 0.33, y: c.y + sin(a) * g.size.height * 0.33)) }
         ZStack { Canvas { x, _ in for (p, q) in at { var l = Path(); l.move(to: c); l.addLine(to: q); x.stroke(l, with: .color(GraphBuild.swift(e.index.notes[p]?.folder ?? "").opacity(0.7)), lineWidth: 1.2) }; x.fill(Path(ellipseIn: CGRect(x: c.x - 9, y: c.y - 9, width: 18, height: 18)), with: .color(.white)); x.fill(Path(ellipseIn: CGRect(x: c.x - 7, y: c.y - 7, width: 14, height: 14)), with: .color(C.blue)) }
             ForEach(at, id: \.0) { p, q in Button { nav.open(note: p, e) } label: { VStack(spacing: 2) { Circle().fill(GraphBuild.swift(e.index.notes[p]?.folder ?? "")).frame(width: 9, height: 9); Text((e.index.notes[p]?.title ?? "").clipped(16)).font(.mono(9)).foregroundStyle(C.sub).lineLimit(1) } }.buttonStyle(.plain).position(q) } } } } } }
-
-// MARK: Graph
-enum GraphBuild {
-    static let hues: [String: UInt32] = ["00 Inbox": 0xe3b341, "10 Projects": 0x4493f8, "20 Areas": 0x3fc6cf, "30 Resources": 0x4cc35e, "40 Archives": 0x8b9bb0, "Daily": 0xb78cff, "Templates": 0x7d8ba0, "#tag": 0xff9d5c, "missing": 0x5a6779, "transcript": 0xff8ab4]
-    static func hex(_ g: String) -> UInt32 { hues[g] ?? [0xf2a35e, 0x7ee0b5, 0xe68fd3, 0x9fb4ff][abs(g.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }) % 4] }
-    static func color(_ n: GraphNode) -> SIMD3<Float> { C.rgb(hex(n.kind == .tag ? "#tag" : n.kind == .missing ? "missing" : n.kind == .transcript ? "transcript" : n.group)) }
-    static func relationHex(_ r: Relation) -> UInt32 { switch r { case .contradicts: return Theme.p.red; case .supports: return Theme.p.green; case .causes, .follows: return Theme.p.amber; default: return Theme.p.purple } }
-    static func swift(_ g: String) -> Color { Color(hex(g)) }
-    static var back: MTLClearColor { let c = C.rgb(Theme.p.tile); return MTLClearColor(red: Double(c.x), green: Double(c.y), blue: Double(c.z), alpha: 1) }
-    @MainActor static func make(_ e: Engine, tags: Bool, suggested: Bool, missing: Bool = false, transcripts: Bool = true, ties: Bool = false) -> GraphData {
-        let notes = e.visibleNotes.filter { (transcripts || !$0.isTranscript) && $0.folder != "Templates" }.sorted { $0.path < $1.path }; var nodes = notes.map { GraphNode(id: $0.path, label: $0.title, group: $0.folder, kind: $0.isTranscript ? .transcript : .note) }, at = Dictionary(uniqueKeysWithValues: nodes.enumerated().map { ($1.id, $0) }), edges: [GraphEdge] = [], seen: Set<Int> = []
-        func link(_ a: Int, _ b: Int, _ s: Bool = false) { guard a != b, seen.insert(min(a, b) * 1_000_003 + max(a, b)).inserted else { return }; edges.append(GraphEdge(a, b, suggested: s)) }
-        for (p, l) in e.index.outgoing { guard let a = at[p] else { continue }; for q in l { if let b = at[q] { link(a, b) } } }
-        if tags { for n in notes { for t in n.tags { let id = "#" + t; if at[id] == nil { at[id] = nodes.count; nodes.append(GraphNode(id: id, label: id, group: "#tag", kind: .tag)) }; link(at[n.path]!, at[id]!) } } }
-        if missing { for (p, l) in e.index.missing { guard let a = at[p] else { continue }; for m in l { let id = "?" + m; if at[id] == nil { at[id] = nodes.count; nodes.append(GraphNode(id: id, label: m, group: "missing", kind: .missing)) }; link(a, at[id]!) } } }
-        if suggested, let s = e.search { for (a, b, _) in s.suggestedPairs(e.index) { if let x = at[a], let y = at[b] { link(x, y, true) } } }
-        // Connections found by rules come last: the renderer draws them dashed. A pair you linked yourself stays a plain link.
-        if ties { for i in e.openInsights { for (k, x) in i.items.enumerated() { for y in i.items.dropFirst(k + 1) { guard let a = at[x.id], let b = at[y.id], a != b else { continue }; let key = min(a, b) * 1_000_003 + max(a, b); if let old = edges.firstIndex(where: { $0.suggested && $0.tie == nil && min($0.a, $0.b) * 1_000_003 + max($0.a, $0.b) == key }) { edges.remove(at: old); seen.remove(key) }; if seen.insert(key).inserted { edges.append(GraphEdge(a, b, tie: .init(id: i.id, color: relationHex(i.relation)))) } } } } }
-        return GraphData(nodes: nodes, edges: edges)
-    }
-}
-struct GraphPane: View {
-    @ObservedObject var scene: GraphScene
-    let labels: Bool
-    var tie: (String?) -> Void = { _ in }
-    let pick: (String?) -> Void
-    var body: some View { GeometryReader { g in ZStack {
-        GraphMetal(scene: scene)
-        if labels { Canvas { c, s in _ = scene.frame; guard let l = scene.layout else { return }; let m = scene.camera.matrix(s), d = scene.data
-            let near = scene.selected.map { Set(d.neighbours($0) + [$0]) }, top = near.map { Array($0).sorted { d.degree[$0] > d.degree[$1] } } ?? d.nodes.indices.sorted { (d.degree[$0], $1) > (d.degree[$1], $0) }; var used: [CGRect] = []
-            for i in top.prefix(near == nil ? Int(26 * max(1, scene.camera.zoom)) : 50) where scene.visible?.contains(i) ?? true { let p = scene.camera.project(l.position(i), s, matrix: m).point, t = c.resolve(Text(d.nodes[i].label.clipped(26)).font(.mono(9.5, i == scene.selected ? .bold : .regular)).foregroundStyle(i == scene.selected ? C.text : C.sub)), z = t.measure(in: s), r = CGRect(x: p.x - z.width / 2, y: p.y + 7 + CGFloat(min(9, d.degree[i])), width: z.width, height: z.height); if used.contains(where: { $0.insetBy(dx: -2, dy: -1).intersects(r) }) { continue }; used.append(r); c.draw(t, at: CGPoint(x: r.midX, y: r.midY)) } }.allowsHitTesting(false) }
-        MoveCatcher { x, y in if scene.camera.flat || NSEvent.modifierFlags.contains(.shift) { scene.camera.pan += SIMD2(Float(x / g.size.width * 2), Float(-y / g.size.height * 2)) } else { scene.camera.yaw += Float(x) * 0.008; scene.camera.pitch = max(-1.5, min(1.5, scene.camera.pitch + Float(y) * 0.008)) } } zoom: { scene.camera.zoom = max(0.3, min(14, scene.camera.zoom * Float($0))) } tap: { q in let h = scene.hit(q, g.size); if h == nil, let t = scene.tie(q, g.size) { scene.selected = nil; tie(t.id) } else { tie(nil); scene.selected = h; pick(h.map { scene.data.nodes[$0].id }) } }
-    }.accessibilityElement().accessibilityLabel("Brain graph, \(scene.data.nodes.count) notes, \(scene.data.edges.count) links. Drag to turn, scroll to zoom.") }.clipped() }
-}
-struct GraphTab: View {
-    @EnvironmentObject var e: Engine
-    @EnvironmentObject var nav: Nav
-    @StateObject private var scene = GraphScene()
-    @State private var flat = false
-    @State private var tags = false
-    @State private var missing = false
-    @State private var suggested = true
-    @State private var ties = true
-    @State private var picked: String?
-    @State private var transcripts = true
-    @State private var spin = false
-    @State private var off: Set<String> = []
-    @State private var f = Forces()
-    @State private var q = ""
-    @State private var clusters: [[Int]] = []
-    @ViewBuilder var groupsPanel: some View { let d = scene.data; let groups = Dictionary(grouping: d.nodes, by: \.group).mapValues(\.count); Panel("Groups", "\(d.nodes.count)", pad: false) { Scroll { ForEach(groups.keys.sorted(), id: \.self) { g in Button { if off.remove(g) == nil { off.insert(g) }; filter() } label: { HStack { Dot(color: g == "#tag" || g == "missing" ? GraphBuild.swift(g) : GraphBuild.swift(g)); Text(g.isEmpty ? "Vault root" : g == "#tag" ? "Tags" : g == "missing" ? "Missing pages" : g).font(.ui(12)).foregroundStyle(off.contains(g) ? C.faint : C.text).strikethrough(off.contains(g)); Spacer(); Text("\(groups[g]!)").font(.mono(10)).foregroundStyle(C.faint) }.padding(.horizontal, 9).padding(.vertical, 6).contentShape(Rectangle()) }.buttonStyle(.plain) } } } }
-    @ViewBuilder var showPanel: some View { let d = scene.data; Panel("Show") { VStack(alignment: .leading, spacing: 1) { Check("Tags", $tags); Check("Missing pages", $missing); Check("Suggested links", $suggested); Check("Rule connections", $ties); Check("Transcripts", $transcripts); Check("Turn slowly", $spin) } } }
-    @ViewBuilder var forcesPanel: some View { let d = scene.data; Panel("Forces") { VStack(alignment: .leading, spacing: 3) { force("Push apart", $f.repel); force("Pull of links", $f.link); force("Hold to center", $f.center) } } }
-    @ViewBuilder var selectedPanel: some View { let d = scene.data; let sel = scene.selected.map { d.nodes[$0] }; Panel("Selected") { if let i = picked.flatMap({ p in e.openInsights.first { $0.id == p } }) { Scroll { InsightDetail(insight: i, compact: true) } } else if let s = sel { if let n = e.note(s.id) { VStack(alignment: .leading, spacing: 8) { Text(n.title).font(.ui(14, .semibold)).foregroundStyle(C.text).lineLimit(2); Flow { Pill(n.folder, GraphBuild.swift(n.folder)); Pill("\(d.degree[scene.selected!]) links") }; Text(n.excerpt).font(.ui(11.5)).foregroundStyle(C.sub).lineLimit(5); Spacer(minLength: 0); HStack { Btn("Open note", .main) { nav.open(note: s.id, e) }; Btn("Ask", .purple) { nav.askSeed = "What do my notes say about \(n.title)?"; nav.tab = .assistant } } } } else { VStack(alignment: .leading, spacing: 8) { Text(s.label).font(.ui(14, .semibold)).foregroundStyle(C.text); if s.kind == .tag { Btn("Show in Brain") { nav.tag = String(s.id.dropFirst()); nav.tab = .brain } } else { Btn("Write this note", .purple) { e.attempt { nav.open(note: try e.newNote(s.label), e) } } } } } } else { Empty("Click a note in the graph") } } }
-    @ViewBuilder var connectedPanel: some View { let d = scene.data; let l = scene.selected.map { d.neighbours($0).sorted { d.degree[$0] > d.degree[$1] } } ?? []; Panel("Connected", "\(l.count)", pad: false) { if l.isEmpty { Empty("Nothing selected") } else { Scroll { ForEach(l, id: \.self) { i in Line(title: d.nodes[i].label, trail: "\(d.degree[i])", dot: Color(cg(GraphBuild.color(d.nodes[i]))), lines: 1) { scene.selected = i } } }.padding(4) } } }
-    @ViewBuilder var clustersPanel: some View { let d = scene.data; Panel("Clusters", "\(clusters.count)", pad: false) { if clusters.isEmpty { Empty("No clusters yet") } else { Scroll { ForEach(clusters.prefix(20), id: \.self) { c in let top = c.max { (d.degree[$0], $1) < (d.degree[$1], $0) } ?? c[0]; if d.nodes.indices.contains(top) { Line(title: d.nodes[top].label, sub: "\(c.count) notes", lines: 1) { scene.selected = top } } } }.padding(4) } } }
-    @ViewBuilder var graphPanel: some View { let d = scene.data; Panel("Brain graph", "\(d.nodes.count) notes \u{00B7} \(d.edges.filter { $0.tie == nil }.count) links" + (d.edges.contains { $0.tie != nil } ? " \u{00B7} \(d.edges.filter { $0.tie != nil }.count) rule connections" : ""), pad: false, trailing: { Field("Find a note", $q) { find() }.frame(width: 150); Seg(items: [(false, "3D"), (true, "2D")], pick: $flat); Btn("Fit") { var c = GraphCamera(); c.flat = flat; c.fit = scene.layout?.extent ?? 10; scene.camera = c } }) { if d.nodes.isEmpty { Empty(e.indexing ? "Reading the vault\u{2026}" : "No notes yet") } else { VStack(spacing: 0) { GraphPane(scene: scene, labels: true, tie: { picked = $0 }) { _ in }; if ties, d.edges.contains(where: { $0.tie != nil }) { Rule(); RelationKey().padding(6) } } } } }
-    var columns: [Col] { [
-            Col("Show", min: 200, weight: 0.3) { Stack([Stack.part(210, 1.3) { groupsPanel }, Stack.part(196, 0) { showPanel }, Stack.part(170, 0) { forcesPanel }]) },
-            Col("Graph", min: 420, weight: 2.2, main: true) { graphPanel },
-            Col("Selected", min: 255, weight: 0.6) { Stack([Stack.part(190, 0.8) { selectedPanel }, Stack.part(180, 1.1) { connectedPanel }, Stack.part(170, 0.9) { clustersPanel }]) }] }
-    var body: some View { Columns(columns).onAppear { load() }.onChange(of: e.index.notes.values.reduce(0) { $0 ^ $1.sha.hashValue }) { load() }.onChange(of: [tags, missing, suggested, transcripts, ties]) { load() }.onChange(of: e.openInsights.map(\.id)) { load() }.onChange(of: flat) { scene.setFlat(flat) }.onChange(of: f) { scene.setForces(f) }.onChange(of: spin) { scene.spin = spin }.onChange(of: e.unlocked) { load() }
-    }
-    func cg(_ v: SIMD3<Float>) -> UInt32 { UInt32(v.x * 255) << 16 | UInt32(v.y * 255) << 8 | UInt32(v.z * 255) }
-    func force(_ t: String, _ b: Binding<Float>) -> some View { VStack(alignment: .leading, spacing: 0) { Label2(t); Slider(value: b, in: 0.2...3).controlSize(.mini).accessibilityLabel(t) } }
-    func load() { scene.colors = GraphBuild.color; scene.background = GraphBuild.back; scene.load(GraphBuild.make(e, tags: tags, suggested: suggested, missing: missing, transcripts: transcripts, ties: ties)); clusters = scene.data.clusters(); filter(); if scene.selected == nil, let n = nav.note, let i = scene.data.nodes.firstIndex(where: { $0.id == n }), nav.tab == .graph { scene.selected = i }; if let p = ProcessInfo.processInfo.environment["NUZEVA_TIE"], picked == nil, let t = scene.data.edges.compactMap(\.tie).first(where: { p == "1" || $0.id == p }) { scene.selected = nil; picked = t.id } }
-    func filter() { scene.visible = off.isEmpty ? nil : Set(scene.data.nodes.indices.filter { !off.contains(scene.data.nodes[$0].group) }); scene.restyle() }
-    func find() { let s = q.trimmed.lowercased(); guard !s.isEmpty else { return }; if let i = scene.data.nodes.indices.filter({ scene.data.nodes[$0].label.lowercased().contains(s) }).max(by: { scene.data.degree[$0] < scene.data.degree[$1] }) { scene.selected = i } else { e.say("No note is called that.") } }
-}
 
 // MARK: Library
 struct LibraryTab: View {

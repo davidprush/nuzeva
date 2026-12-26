@@ -6,9 +6,6 @@ import NuzevaConnect
 /// The color of a relation in panels and in the graph.
 func relationColor(_ r: Relation) -> Color { Color(GraphBuild.relationHex(r)) }
 
-struct RelationKey: View { var body: some View { HStack(spacing: 12) { ForEach([("Supports", Relation.supports), ("Contradicts", .contradicts), ("Causes or follows", .causes), ("Same subject or pattern", .pattern)], id: \.0) { t, r in HStack(spacing: 5) { Line2().stroke(relationColor(r), style: StrokeStyle(lineWidth: 2, dash: [5, 3])).frame(width: 22, height: 2); Small(t, C.sub) } }; Spacer(minLength: 0) } } }
-private struct Line2: Shape { func path(in r: CGRect) -> Path { Path { $0.move(to: CGPoint(x: r.minX, y: r.midY)); $0.addLine(to: CGPoint(x: r.maxX, y: r.midY)) } } }
-
 /// Starts and stops an analysis, and says how the last one went.
 struct AnalyzeBar: View {
     @EnvironmentObject var e: Engine

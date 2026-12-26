@@ -14,6 +14,8 @@ public final class SearchIndex: @unchecked Sendable {
     private let db: SQLite
     private let lock = NSLock()
     private var vectors: [String: [Float]] = [:]
+    /// Vectors saved by an earlier run, for the graph only. Reading them starts no model and does not change how search works.
+    private var saved: [String: [Float]] = [:], pairs: (key: [Int], list: [(String, String, Float)])?, round = 0
     public private(set) var vectorModel = ""
 
     public init(_ url: URL) throws {
@@ -35,7 +37,7 @@ public final class SearchIndex: @unchecked Sendable {
                 try db.run("INSERT OR REPLACE INTO seen VALUES(?,?)", [.text(p), .text(n.sha)])
             }
         }
-        lock.withLock { for p in vectors.keys where want[p] == nil { vectors[p] = nil } }
+        lock.withLock { for p in vectors.keys where want[p] == nil { vectors[p] = nil }; for p in saved.keys where want[p] == nil { saved[p] = nil; round += 1 } }
     }
     private func drop(_ p: String) throws { for t in ["notes", "seen", "vec"] { try db.run("DELETE FROM \(t) WHERE path=?", [.text(p)]) } }
     public func count() -> Int { (try? db.run("SELECT count(*) n FROM seen").first?.int("n")) ?? 0 }
@@ -61,32 +63,50 @@ public final class SearchIndex: @unchecked Sendable {
     }
 
     // Meaning vectors
-    public func loadVectors(model: String) {
+    private func stored(_ model: String) -> [String: [Float]] {
         let rows = (try? db.run("SELECT v.path p, v.v v FROM vec v JOIN seen s ON s.path=v.path AND s.sha=v.sha WHERE v.model=?", [.text(model)])) ?? []
-        let map = Dictionary(uniqueKeysWithValues: rows.map { ($0.text("p"), $0.blob("v").withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }) })
-        lock.withLock { vectors = map; vectorModel = model }
+        return Dictionary(uniqueKeysWithValues: rows.map { ($0.text("p"), $0.blob("v").withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }) })
     }
+    public func loadVectors(model: String) { let map = stored(model); lock.withLock { vectors = map; vectorModel = model; round += 1 } }
+    /// Gets the graph's suggestions ready away from the main thread.
+    public func prepareGraph(_ index: BrainIndex, model: String) {
+        if !model.isEmpty, lock.withLock({ vectors.isEmpty }) { let map = stored(model); lock.withLock { if map != saved { saved = map; round += 1 } } }
+        _ = graphPairs(index)
+    }
+    /// The same as suggestedPairs, also from saved vectors, and worked out once for each state of the Brain.
+    public func graphPairs(_ index: BrainIndex) -> [(String, String, Float)] {
+        let (v, key, have) = lock.withLock { () -> ([String: [Float]], [Int], [(String, String, Float)]?) in let k = [round, vectors.count, index.notes.count, index.linkCount]; return (vectors.isEmpty ? saved : vectors, k, pairs?.key == k ? pairs?.list : nil) }
+        if let have { return have }; let l = Self.close(v, index, 0.6, 60); lock.withLock { pairs = (key, l) }; return l
+    }
+    public func graphVector(_ path: String) -> [Float]? { lock.withLock { vectors[path] ?? (vectors.isEmpty ? saved[path] : nil) } }
     public func needingVectors(_ index: BrainIndex, model: String) -> [Note] {
         let have = Dictionary(uniqueKeysWithValues: ((try? db.run("SELECT path, sha FROM vec WHERE model=?", [.text(model)])) ?? []).map { ($0.text("path"), $0.text("sha")) })
         return index.notes.values.filter { $0.privacy != .secret && have[$0.path] != $0.sha && !$0.body.trimmed.isEmpty }.sorted { $0.updated > $1.updated }
     }
     public func store(_ list: [(note: Note, vector: [Float])], model: String) throws {
         try db.transaction { for (n, v) in list { try db.run("INSERT OR REPLACE INTO vec VALUES(?,?,?,?)", [.text(n.path), .text(n.sha), .text(model), .blob(v.withUnsafeBytes { Data($0) })]) } }
-        lock.withLock { if vectorModel != model { vectors = [:]; vectorModel = model }; for (n, v) in list { vectors[n.path] = v } }
+        lock.withLock { round += 1; if vectorModel != model { vectors = [:]; vectorModel = model }; for (n, v) in list { vectors[n.path] = v } }
     }
     public var vectorCount: Int { lock.withLock { vectors.count } }
     static func dot(_ a: [Float], _ b: [Float]) -> Float { a.count == b.count && !a.isEmpty ? vDSP.dot(a, b) : 0 }
     public func nearest(_ v: [Float], limit: Int, minimum: Float = 0.25, skip: Set<String> = []) -> [(path: String, score: Float)] {
-        lock.withLock { vectors }.compactMap { p, x in let s = Self.dot(v, x); return s >= minimum && !skip.contains(p) ? (p, s) : nil }.sorted { $0.1 > $1.1 }.prefix(limit).map { ($0.0, $0.1) }
+        Self.near(lock.withLock { vectors }, v, limit, minimum, skip)
+    }
+    public func graphNearest(_ v: [Float], limit: Int, minimum: Float, skip: Set<String>) -> [(path: String, score: Float)] { Self.near(lock.withLock { vectors.isEmpty ? saved : vectors }, v, limit, minimum, skip) }
+    private static func near(_ l: [String: [Float]], _ v: [Float], _ limit: Int, _ minimum: Float, _ skip: Set<String>) -> [(path: String, score: Float)] {
+        l.compactMap { p, x in let s = Self.dot(v, x); return s >= minimum && !skip.contains(p) ? (p, s) : nil }.sorted { $0.1 > $1.1 }.prefix(limit).map { ($0.0, $0.1) }
     }
     public func vector(_ path: String) -> [Float]? { lock.withLock { vectors[path] } }
     /// Close pairs that are not linked yet, best first.
     public func suggestedPairs(_ index: BrainIndex, minimum: Float = 0.6, limit: Int = 60) -> [(String, String, Float)] {
-        let v = lock.withLock { vectors }.filter { index.notes[$0.key]?.isTranscript == false }
+        Self.close(lock.withLock { vectors }, index, minimum, limit)
+    }
+    private static func close(_ all: [String: [Float]], _ index: BrainIndex, _ minimum: Float, _ limit: Int) -> [(String, String, Float)] {
+        let v = all.filter { index.notes[$0.key]?.isTranscript == false }
         let keys = v.keys.sorted().prefix(3000).map { $0 }
         var out: [(String, String, Float)] = []
         for i in keys.indices { let linked = Set(index.neighbours(keys[i])); for j in keys.indices where j > i { let s = Self.dot(v[keys[i]]!, v[keys[j]]!); if s >= minimum, !linked.contains(keys[j]) { out.append((keys[i], keys[j], s)) } } }
-        return Array(out.sorted { $0.2 > $1.2 }.prefix(limit))
+        return Array(out.sorted { ($0.2, $1.0, $1.1) > ($1.2, $0.0, $0.1) }.prefix(limit))
     }
     /// Blends both lists by rank, so neither scale matters.
     public func blend(_ q: String, vector: [Float]?, index: BrainIndex, limit: Int = 20) -> [SearchHit] {

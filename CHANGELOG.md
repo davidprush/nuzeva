@@ -4,6 +4,21 @@ All notable changes to Nuzeva are recorded here. The format follows [Keep a Chan
 
 Nuzeva is at version 1.0.0. The build number is the number of commits in the build, so each build can be told apart.
 
+## [1.0.0 build 26] - 2026-12-26
+
+Prerelease.
+
+### Added
+
+- Graph: brighter colors for Dark, Light, HUDdy and HUDdy Slate, with lines colored by kind (direct links, transcript links, suggested links and rule connections).
+- Graph: nodes sized by how many links they have, halos on the busiest notes, and depth shading.
+- Graph: Color by Group, Cluster, Connections or Recency.
+- Graph: Insights for top hubs, bridge notes and isolated notes, an All / Linked / Isolated filter, and clusters that can be focused with Show all to return.
+
+### Fixed
+
+- Graph: selecting a note with no direct links shows "No direct links" instead of "Nothing selected", and offers notes it could connect to.
+
 ## [1.0.0 build 25] - 2026-12-25
 
 Prerelease.

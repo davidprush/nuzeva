@@ -60,7 +60,7 @@ struct Previews: View { @EnvironmentObject var e: Engine; @EnvironmentObject var
     }.onAppear { if let h = e.world.hazards.first(where: { $0.severity == .severe }) { cam.lon = h.lon; cam.lat = h.lat * 0.5 } } } }
 struct GraphPreview: View { @EnvironmentObject var e: Engine; @EnvironmentObject var nav: Nav; @StateObject private var scene = GraphScene()
     var body: some View { GraphPane(scene: scene, labels: false) { p in if let p { nav.open(note: p, e) } }.onAppear { load() }.onChange(of: e.index.notes.count) { load() } }
-    func load() { scene.colors = GraphBuild.color; scene.background = GraphBuild.back; scene.load(GraphBuild.make(e, tags: false, suggested: false)); scene.spin = !e.index.notes.isEmpty } }
+    func load() { scene.palette = GraphBuild.palette; scene.load(GraphBuild.make(e, tags: false, suggested: false)); scene.spin = !e.index.notes.isEmpty } }
 struct Pulse: View { @EnvironmentObject var e: Engine; @EnvironmentObject var nav: Nav
     var body: some View { let n = e.visibleNotes, day = Clock.day(); Panel("Second brain", "pulse", trailing: { Label2("From your vault") }) { VStack(alignment: .leading, spacing: 8) {
         HStack(spacing: 6) { Tile(label: "Inbox", value: "\(n.filter { $0.folder == "00 Inbox" }.count)", color: C.amber); Tile(label: "Edited today", value: "\(n.filter { Clock.day($0.updated) == day }.count)"); Tile(label: "Links", value: "\(e.index.linkCount)", color: C.purple); Tile(label: "Index", value: e.indexing ? "\u{2026}" : "100%", color: C.green) }

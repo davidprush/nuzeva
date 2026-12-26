@@ -3,8 +3,8 @@ import Metal
 import simd
 import NuzevaCore
 
-public struct GraphNode: Sendable, Identifiable, Equatable { public let id: String, label: String, group: String, kind: Kind; public enum Kind: String, Sendable { case note, transcript, tag, missing, attachment }
-    public init(id: String, label: String, group: String, kind: Kind = .note) { self.id = id; self.label = label; self.group = group; self.kind = kind } }
+public struct GraphNode: Sendable, Identifiable, Equatable { public let id: String, label: String, group: String, kind: Kind, updated: Date?; public enum Kind: String, Sendable { case note, transcript, tag, missing, attachment }
+    public init(id: String, label: String, group: String, kind: Kind = .note, updated: Date? = nil) { self.id = id; self.label = label; self.group = group; self.kind = kind; self.updated = updated } }
 public struct GraphEdge: Sendable, Equatable { public let a: Int, b: Int, suggested: Bool, tie: Tie?
     /// A connection found by a rule. It is drawn as a dashed line, never as a link you made.
     public struct Tie: Sendable, Equatable { public let id: String, color: UInt32; public init(id: String, color: UInt32) { self.id = id; self.color = color } }
@@ -91,6 +91,8 @@ public final class GraphLayout: @unchecked Sendable {
 
 public struct GraphCamera: Sendable, Equatable {
     public var yaw: Float = 0.5, pitch: Float = 0.3, zoom: Float = 1, pan = SIMD2<Float>.zero, flat = false, fit: Float = 10
+    /// The point the camera looks at and turns around. The middle of the graph, or of the notes in focus.
+    public var center = SIMD3<Float>.zero
     public init() {}
     public func matrix(_ size: CGSize) -> simd_float4x4 {
         let y = flat ? 0 : yaw, p = flat ? 0 : pitch, cy = cos(y), sy = sin(y), cp = cos(p), sp = sin(p)
@@ -98,7 +100,8 @@ public struct GraphCamera: Sendable, Equatable {
         let k = zoom / (fit * 1.12), asp = Float(size.width / max(1, size.height)), sx = asp > 1 ? k / asp : k, syy = asp > 1 ? k : k * asp, per: Float = flat ? 0 : 0.32 / fit
         // Mild perspective: things nearer to you are a little larger.
         let proj = simd_float4x4(rows: [[sx, 0, 0, pan.x], [0, syy, 0, pan.y], [0, 0, -0.2 / fit, 0.5], [0, 0, -per, 1]])
-        return proj * rot
+        var move = matrix_identity_float4x4; move.columns.3 = SIMD4(-center, 1)
+        return proj * rot * move
     }
     public func project(_ p: SIMD3<Float>, _ size: CGSize, matrix m: simd_float4x4? = nil) -> (point: CGPoint, depth: Float) {
         let v = (m ?? matrix(size)) * SIMD4(p, 1); return (CGPoint(x: Double((v.x / v.w + 1) / 2) * size.width, y: Double((1 - v.y / v.w) / 2) * size.height), v.w)
