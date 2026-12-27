@@ -62,7 +62,8 @@ enum Starter {
 
 /// Compares a bundle with what is here.
 struct ImportPlanner {
-    let c: PortabilityContext, bundle: OpenBundle, now: Date
+    let c: PortabilityContext, bundle: OpenBundle, now: Date, at: StoreView
+    init(c: PortabilityContext, bundle: OpenBundle, now: Date, at: StoreView? = nil) { self.c = c; self.bundle = bundle; self.now = now; self.at = at ?? c.store.view }
     static let clientRefusal = NuzevaError("This Mac follows the Primary. Import on the Primary, or unlink this Mac first.")
 
     /// The rows a bundle can offer, by id: settings, a desk group, notes, attachments, history or articles.
@@ -78,11 +79,11 @@ struct ImportPlanner {
 
     func plan(_ mode: ImportMode, only: Set<String>) throws -> ImportPlan {
         if c.role == "client" { throw Self.clientRefusal }
-        guard c.store.isReady else { throw NuzevaError("The data drive is not connected, so nothing can be imported right now.") }
+        guard at.isReady else { throw NuzevaError("The data drive is not connected, so nothing can be imported right now.") }
         var p = ImportPlan(mode: mode); let mine = Self.categories(bundle).filter(only.contains)
         if mine.contains("settings") { try settings(&p) }
-        let items = try VaultListing(c.store.vault).items; var secret: Set<String> = [], texts: [String: String] = [:]
-        for i in items where i.isNote { if let t = (try? c.store.vault.read(i.path)).flatMap(NoteFacts.text) { texts[i.path] = t; if NoteFacts.isSecret(t) { secret.insert(i.path) } } }
+        let items = try VaultListing(at.vault).items; var secret: Set<String> = [], texts: [String: String] = [:]
+        for i in items where i.isNote { if let t = (try? at.vault.read(i.path)).flatMap(NoteFacts.text) { texts[i.path] = t; if NoteFacts.isSecret(t) { secret.insert(i.path) } } }
         for g in DeskGroup.allCases where mine.contains(g.rawValue) { try desk(g, &p, secret) }
         if mine.contains("notes") || mine.contains("attachments") { try vault(&p, mine, items, texts, secret) }
         if mine.contains("history") { try history(&p, items) }
@@ -101,7 +102,7 @@ struct ImportPlanner {
             let (j, notes) = PortableSettings.apply(b, over: c.prefs, tabs: c.tabs, models: c.models, browsers: c.browsers); p.notices += notes
             if j != c.prefs { p.prefs = j; differs = true }
         }
-        if let k = try bundle.load(JSON.self, "settings/local.json")?["keepAttachments"]?.bool, k != c.store.config.keepAttachments { p.keepAttachments = k; differs = true }
+        if let k = try bundle.load(JSON.self, "settings/local.json")?["keepAttachments"]?.bool, k != at.config.keepAttachments { p.keepAttachments = k; differs = true }
         if differs { row.update = 1 } else { row.same = 1 }
         p.rows.append(row)
     }
@@ -141,7 +142,7 @@ struct ImportPlanner {
     private func mode(_ p: ImportPlan) -> ImportMode { p.mode }
 
     private func vault(_ p: inout ImportPlan, _ mine: [String], _ items: [VaultListing.Item], _ texts: [String: String], _ secret: Set<String>) throws {
-        let v = c.store.vault, here = Dictionary(items.map { ($0.path.lowercased(), $0) }) { a, _ in a }
+        let v = at.vault, here = Dictionary(items.map { ($0.path.lowercased(), $0) }) { a, _ in a }
         let ids = Dictionary(texts.compactMap { k, t in NoteFacts.id(t).map { ($0, k) } }) { a, _ in a }
         var notes = PlanRow(id: "notes", label: Self.label("notes")), other = PlanRow(id: "attachments", label: Self.label("attachments")), wanted: Set<String> = [], twins = 0, opened = 0, paths = 0; let foreign = PrivacyScrubber()
         for b in bundle.vaultPaths {
@@ -205,7 +206,7 @@ struct ImportPlanner {
         for e in try bundle.load([PortableVersion].self, "history/index.json") ?? [] {
             guard VaultRules.safe(e.path), e.at.timeIntervalSince1970.isFinite, bundle.files["history/objects/\(e.sha).md"]?.sha256 == e.sha else { throw ZipReader.damaged }
             let path = names[e.path.lowercased()] ?? e.path; row.inBundle += 1
-            if c.store.vault.history.entries(path).contains(where: { $0.sha == e.sha }) { row.same += 1 } else { row.add += 1; p.history[path, default: []].append(e) }
+            if at.vault.history.entries(path).contains(where: { $0.sha == e.sha }) { row.same += 1 } else { row.add += 1; p.history[path, default: []].append(e) }
         }
         p.rows.append(row)
     }

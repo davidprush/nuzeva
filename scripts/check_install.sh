@@ -4,7 +4,8 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; T="$1"; PORT="$2"; rm -rf "$T/run"; mkdir -p "$T/run/mnt" "$T/run/Applications"; cd "$T/run"
 ok() { echo "PASS $1"; }; no() { echo "FAIL $1"; }; is() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
-hdiutil attach -nobrowse -readonly -mountpoint mnt "$ROOT/dist/Nuzeva.dmg" >/dev/null 2>&1; cp -R mnt/Nuzeva.app Applications/; hdiutil detach mnt >/dev/null 2>&1
+VERSION="$(sed -nE 's/.*static let version = "([^"]+)".*/\1/p' "$ROOT/Sources/NuzevaCore/Core.swift" | head -1)"
+hdiutil attach -nobrowse -readonly -mountpoint mnt "$ROOT/dist/Nuzeva-$VERSION.dmg" >/dev/null 2>&1; cp -R mnt/Nuzeva.app Applications/; hdiutil detach mnt >/dev/null 2>&1
 N="$T/run/Applications/Nuzeva.app/Contents/Helpers/nuzeva"; is "app from the DMG verifies" 'codesign --verify --deep --strict Applications/Nuzeva.app'
 P() { NUZEVA_HOME="$T/run/p" "$N" "$@"; }; C() { NUZEVA_HOME="$T/run/c" "$N" "$@"; }
 P start --port $PORT --data "$T/run/pdata" --name "Check Primary" > start.txt 2>&1; is "headless Primary starts fresh" 'grep -q "Pairing code" start.txt'

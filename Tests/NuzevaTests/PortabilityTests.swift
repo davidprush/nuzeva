@@ -84,7 +84,7 @@ final class PortabilityTests: XCTestCase {
         // Notes and attachments are the same bytes as in the vault. A web address and a folder below ~ say nothing about this Mac.
         XCTAssertEqual(tree(out.appendingPathComponent("vault")), a.vaultHash); XCTAssertTrue(r.notes.contains { $0.contains("1 record of a deleted item left out") }, "\(r.notes)")
         let j = try JSON.parse(Data(contentsOf: out.appendingPathComponent("settings/appearance.json"))); XCTAssertEqual(j["youtubeAuthMode"]?.string, "none"); XCTAssertNil(j["youtubeAuthFile"]); XCTAssertEqual(j["theme"]?.string, "slate")
-        let m = try JSON.parse(Data(contentsOf: out.appendingPathComponent("manifest.json"))); XCTAssertEqual(m["app"]?["version"]?.string, "1.1.0"); XCTAssertEqual(m["schemaVersion"]?.int, 1); XCTAssertTrue(m["createdAt"]?.string?.hasSuffix("Z") ?? false); XCTAssertEqual(m["exportedFrom"]?.object.count, 1)
+        let m = try JSON.parse(Data(contentsOf: out.appendingPathComponent("manifest.json"))); XCTAssertEqual(m["app"]?["version"]?.string, Nuzeva.version); XCTAssertEqual(m["schemaVersion"]?.int, 1); XCTAssertTrue(m["createdAt"]?.string?.hasSuffix("Z") ?? false); XCTAssertEqual(m["exportedFrom"]?.object.count, 1)
     }
 
     func testWhatCountsAsPrivate() {

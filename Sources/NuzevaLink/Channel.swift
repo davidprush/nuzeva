@@ -16,15 +16,24 @@ struct LinkTimeout: Error { var seconds: Double, online: Bool; var plain: Nuzeva
 /// One TLS 1.3 connection carrying framed requests. Both ends show a certificate; the caller decides whether to trust it.
 public final class Channel: @unchecked Sendable {
     let conn: NWConnection
-    public private(set) var peerFingerprint = ""
-    public private(set) var kind: LinkKind = .other
+    /// Every callback and timer of this connection runs here, one at a time.
+    let queue: DispatchQueue
+    private let lock = NSLock()
+    private var peer = "", port: LinkKind = .other
+    public var peerFingerprint: String { lock.withLock { peer } }
+    public var kind: LinkKind { lock.withLock { port } }
     private let gate = AsyncGate()
-    static let queue = DispatchQueue(label: "nuzeva.link", attributes: .concurrent)
+    /// A serial queue for one connection, listener or browser. Network.framework expects one that is not concurrent.
+    static func newQueue(_ what: String) -> DispatchQueue { DispatchQueue(label: "nuzeva.link.\(what)") }
     static let maxBody = 64 * 1024 * 1024
 
-    init(_ conn: NWConnection) { self.conn = conn }
+    /// Takes a connection that a listener accepted.
+    init(_ conn: NWConnection) { self.conn = conn; queue = Self.newQueue("in") }
+    init(to e: NWEndpoint, _ me: NodeIdentity, interface: NWInterface? = nil) {
+        queue = Self.newQueue("out"); conn = NWConnection(to: e, using: Self.parameters(me, interface: interface, queue: queue))
+    }
 
-    static func parameters(_ me: NodeIdentity, interface: NWInterface? = nil) -> NWParameters {
+    static func parameters(_ me: NodeIdentity, interface: NWInterface? = nil, queue: DispatchQueue) -> NWParameters {
         let tls = NWProtocolTLS.Options(), o = tls.securityProtocolOptions
         sec_protocol_options_set_min_tls_protocol_version(o, .TLSv13)
         sec_protocol_options_set_local_identity(o, me.secIdentity)
@@ -52,15 +61,15 @@ public final class Channel: @unchecked Sendable {
                 }
                 _ = conn
             }
-            conn.start(queue: Self.queue)
-            Self.queue.asyncAfter(deadline: .now() + timeout) { [conn] in once.run { let path = conn.currentPath, no = path?.unsatisfiedReason == .localNetworkDenied; conn.cancel(); c.resume(throwing: no ? NuzevaError(Self.needsAllow) : LinkTimeout(seconds: timeout, online: path?.status == .satisfied) as Error) } }
+            conn.start(queue: queue)
+            queue.asyncAfter(deadline: .now() + timeout) { [conn] in once.run { let path = conn.currentPath, no = path?.unsatisfiedReason == .localNetworkDenied; conn.cancel(); c.resume(throwing: no ? NuzevaError(Self.needsAllow) : LinkTimeout(seconds: timeout, online: path?.status == .satisfied) as Error) } }
         }
         guard let m = conn.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata else { conn.cancel(); throw NuzevaError("The connection is not encrypted.") }
         var fp = ""
         sec_protocol_metadata_access_peer_certificate_chain(m.securityProtocolMetadata) { c in if fp.isEmpty { fp = NodeIdentity.fingerprint(sec_certificate_copy_ref(c).takeRetainedValue()) } }
         guard !fp.isEmpty else { conn.cancel(); throw NuzevaError("The other Mac showed no certificate.") }
-        peerFingerprint = fp
-        kind = Interfaces.kind(of: conn.currentPath)
+        let k = Interfaces.kind(of: conn.currentPath)
+        lock.withLock { [fp] in peer = fp; port = k }
     }
     public func close() { conn.cancel() }
 
@@ -71,7 +80,7 @@ public final class Channel: @unchecked Sendable {
             conn.receive(minimumIncompleteLength: n, maximumLength: n) { d, _, _, e in
                 once.run { if let d, d.count == n { c.resume(returning: d) } else { c.resume(throwing: NuzevaError(e?.localizedDescription ?? "The other Mac closed the connection.")) } }
             }
-            if timeout > 0 { Self.queue.asyncAfter(deadline: .now() + timeout) { [conn] in once.run { conn.cancel(); c.resume(throwing: NuzevaError("The other Mac stopped answering.")) } } }
+            if timeout > 0 { queue.asyncAfter(deadline: .now() + timeout) { [conn] in once.run { conn.cancel(); c.resume(throwing: NuzevaError("The other Mac stopped answering.")) } } }
         }
     }
     func receive(timeout: Double) async throws -> (WireHead, Data) {
@@ -99,6 +108,17 @@ public final class Channel: @unchecked Sendable {
 }
 
 final class Once: @unchecked Sendable { private let l = NSLock(); private var done = false; func run(_ f: () -> Void) { l.lock(); let go = !done; done = true; l.unlock(); if go { f() } } }
+
+/// Runs one piece of work at a time. A caller that waited behind work which began after it asked does not run it again,
+/// because that work already saw everything the caller wanted seen.
+final class Turns: @unchecked Sendable {
+    private let l = NSLock(), turn = NSLock(); private var begun = 0
+    func share(_ f: () -> Void) {
+        let asked = l.withLock { begun }
+        turn.withLock { if l.withLock({ if begun > asked { return false }; begun += 1; return true }) { f() } }
+    }
+    func alone<T>(_ f: () throws -> T) rethrows -> T { try turn.withLock { l.withLock { begun += 1 }; return try f() } }
+}
 
 public final class AsyncGate: @unchecked Sendable {
     private let l = NSLock(); private var busy = false; private var line: [CheckedContinuation<Void, Never>] = []

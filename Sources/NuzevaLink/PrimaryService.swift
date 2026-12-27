@@ -8,7 +8,7 @@ extension NodeLink {
 
     func serve(_ c: NWConnection) {
         let ch = Channel(c), key = ObjectIdentifier(ch)
-        lock.withLock { served[key] = ch }
+        guard admit(ch) else { ch.close(); return }
         Task.detached { [weak self] in
             defer { _ = self?.lock.withLock { self?.served.removeValue(forKey: key) } }
             do {
@@ -55,15 +55,16 @@ extension NodeLink {
         }
     }
 
-    private func needStore() throws { if case .readOnly(let why) = store.state { throw NuzevaError("The Primary's data is away. \(why)") } }
-    private func needWrites(_ d: Device) throws {
-        try needStore()
+    private func needStore(_ at: StoreView) throws { if case .readOnly(let why) = at.state { throw NuzevaError("The Primary's data is away. \(why)") } }
+    private func needWrites(_ d: Device, _ at: StoreView) throws {
+        try needStore(at)
         guard isPrimary else { throw NuzevaError("notprimary") }
         if isFrozen { throw NuzevaError("The Primary is being moved. Changes wait for a moment.") }
     }
 
     func answer(_ m: LinkMessage, from d: Device, over ch: Channel) async throws -> LinkMessage {
-        let a = m.args
+        // One vault for the whole request, even when the drive comes or goes meanwhile.
+        let a = m.args, at = store.view, vault = at.vault
         switch m.op {
         case "hello":
             fleet.edit { f in
@@ -76,8 +77,8 @@ extension NodeLink {
                 if let h = a["headless"]?.bool { f.devices[i].headless = h }
             }
             let order = lock.withLock { orders.removeValue(forKey: d.id) } ?? ""
-            var r: [String: JSON] = ["fleet": try JSON.from(fleet.fleet), "rev": .number(Double(ledger.rev)), "deskRev": .number(Double(store.desk.rev)), "ready": .bool(store.isReady), "order": .string(order)]
-            if case .readOnly(let why) = store.state { r["why"] = .string(why) }
+            var r: [String: JSON] = ["fleet": try JSON.from(fleet.fleet), "rev": .number(Double(ledger.rev)), "deskRev": .number(Double(store.desk.rev)), "ready": .bool(at.isReady), "order": .string(order)]
+            if case .readOnly(let why) = at.state { r["why"] = .string(why) }
             return LinkMessage("ok", .object(r))
         case "fleet":
             guard let f = try a["fleet"]?.decode(Fleet.self) else { throw NuzevaError("Unreadable.") }
@@ -87,21 +88,21 @@ extension NodeLink {
         case "leave":
             fleet.edit { $0.devices.removeAll { $0.id == d.id } }; log("\(d.info.name) left the fleet"); return LinkMessage("ok")
         case "manifest":
-            try needStore(); guard isPrimary else { throw NuzevaError("notprimary") }
+            try needStore(at); guard isPrimary else { throw NuzevaError("notprimary") }
             scanAsPrimary()
             return LinkMessage("ok", .object(["rev": .number(Double(ledger.rev))]), body: try Coding.encoder.encode(ledger.since(a["since"]?.int ?? 0)))
         case "digest":
-            try needStore()
-            return LinkMessage("ok", .object(["files": .string(Vault.digest(try store.vault.scan().mapValues(\.sha))), "desk": .string(store.desk.digest())]))
+            try needStore(at)
+            return LinkMessage("ok", .object(["files": .string(Vault.digest(try vault.scan().mapValues(\.sha))), "desk": .string(store.desk.digest())]))
         case "file.get":
-            try needStore()
+            try needStore(at)
             guard let p = a["path"]?.string, VaultRules.safe(p) else { throw NuzevaError("That path is not allowed.") }
-            let f = try FileHandle(forReadingFrom: store.vault.url(p)); defer { try? f.close() }
-            let size = try f.seekToEnd(), at = UInt64(max(0, a["offset"]?.int ?? 0))
-            try f.seek(toOffset: min(at, size))
+            let f = try FileHandle(forReadingFrom: vault.url(p)); defer { try? f.close() }
+            let size = try f.seekToEnd(), from = UInt64(max(0, a["offset"]?.int ?? 0))
+            try f.seek(toOffset: min(from, size))
             return LinkMessage("ok", .object(["size": .number(Double(size))]), body: try f.read(upToCount: Self.chunk) ?? Data())
         case "file.put":
-            try needWrites(d)
+            try needWrites(d, at)
             guard let p = a["path"]?.string, let sha = a["sha"]?.string, VaultRules.safe(p) else { throw NuzevaError("That path is not allowed.") }
             let base = a["base"]?.string
             var data = m.body
@@ -119,35 +120,38 @@ extension NodeLink {
             }
             guard Hash.sha256(data) == sha else { throw NuzevaError("\(p) arrived damaged and was not saved.") }
             // An old copy that the Primary has already moved past is not a new edit.
-            if let now = store.vault.exists(p) ? store.vault.shaOnDisk(p) : nil, now != sha, now != base, store.vault.history.entries(p).contains(where: { $0.sha == sha }) { return LinkMessage("stale", .object(["sha": .string(now)])) }
-            switch try store.vault.save(data, to: p, expected: base, from: d.info.name) {
+            if let now = vault.exists(p) ? vault.shaOnDisk(p) : nil, now != sha, now != base, vault.history.entries(p).contains(where: { $0.sha == sha }) { return LinkMessage("stale", .object(["sha": .string(now)])) }
+            let saved = try vault.save(data, to: p, expected: base, from: d.info.name)
+            // Counted only if this is still the vault. Otherwise the client sends it again to the new place.
+            guard store.vault === vault else { throw NuzevaError("The Primary's data folder changed. Trying again.") }
+            switch saved {
             case .saved: ledger.note(p, sha, size: Int64(data.count)); onVaultChanged?(); return LinkMessage("ok", .object(["sha": .string(sha)]))
             case .keptBoth(let copy):
                 ledger.note(copy, sha, size: Int64(data.count)); log("Two copies kept: \(((p as NSString).lastPathComponent as NSString).deletingPathExtension)"); onVaultChanged?()
-                return LinkMessage("both", .object(["copy": .string(copy), "sha": .string(store.vault.shaOnDisk(p) ?? "")]))
+                return LinkMessage("both", .object(["copy": .string(copy), "sha": .string(vault.shaOnDisk(p) ?? "")]))
             }
         case "file.delete":
-            try needWrites(d)
+            try needWrites(d, at)
             guard let p = a["path"]?.string, let base = a["base"]?.string, VaultRules.safe(p) else { throw NuzevaError("That path is not allowed.") }
-            guard store.vault.existsExactly(p) else { ledger.note(p, nil, size: 0); return LinkMessage("ok") }
-            guard store.vault.shaOnDisk(p) == base else { return LinkMessage("changed") }
-            try store.vault.moveToTrash(p); ledger.note(p, nil, size: 0); onVaultChanged?(); return LinkMessage("ok")
+            guard vault.existsExactly(p) else { ledger.note(p, nil, size: 0); return LinkMessage("ok") }
+            guard vault.shaOnDisk(p) == base else { return LinkMessage("changed") }
+            try vault.moveToTrash(p); ledger.note(p, nil, size: 0); onVaultChanged?(); return LinkMessage("ok")
         case "file.rename":
-            try needWrites(d)
-            guard let p = a["path"]?.string, let to = a["to"]?.string, let base = a["base"]?.string, VaultRules.safe(p), VaultRules.safe(to), store.vault.existsExactly(p), store.vault.shaOnDisk(p) == base else { return LinkMessage("changed") }
-            try store.vault.rename(p, to: to); scanAsPrimary(); return LinkMessage("ok")
+            try needWrites(d, at)
+            guard let p = a["path"]?.string, let to = a["to"]?.string, let base = a["base"]?.string, VaultRules.safe(p), VaultRules.safe(to), vault.existsExactly(p), vault.shaOnDisk(p) == base else { return LinkMessage("changed") }
+            try vault.rename(p, to: to); scanAsPrimary(); return LinkMessage("ok")
         case "desk.push":
-            try needWrites(d)
+            try needWrites(d, at)
             try store.desk.merge(try Coding.decoder.decode([DeskRecord].self, from: m.body)); return LinkMessage("ok")
         case "desk.pull":
-            let since = a["since"]?.int ?? 0, rev = store.desk.rev
-            return LinkMessage("ok", .object(["rev": .number(Double(rev))]), body: try Coding.encoder.encode(store.desk.since(since)))
-        case "freeze": try needStore(); scanAsPrimary(); lock.withLock { frozenUntil = Date().addingTimeInterval(120); frozenFor = d.id }; onStatus?(); return LinkMessage("ok")
+            let now = try store.desk.changes(since: a["since"]?.int ?? 0)
+            return LinkMessage("ok", .object(["rev": .number(Double(now.rev))]), body: try Coding.encoder.encode(now.records))
+        case "freeze": try needStore(at); scanAsPrimary(); lock.withLock { frozenUntil = Date().addingTimeInterval(120); frozenFor = d.id }; onStatus?(); return LinkMessage("ok")
         case "unfreeze": lock.withLock { frozenUntil = .distantPast }; onStatus?(); return LinkMessage("ok")
         case "handover":
             guard let f = try a["fleet"]?.decode(Fleet.self), f.primaryID == d.id, lock.withLock({ frozenFor == d.id && frozenUntil > Date() }) else { throw NuzevaError("The move took too long. Try again.") }
             // Both copies were just proven equal, so this Mac's files are the agreed starting point.
-            let files = try store.vault.scan().mapValues(\.sha)
+            let files = try vault.scan().mapValues(\.sha)
             client.reset(keepBase: false); client.seedBase(files)
             fleet.adopt(f); refreshAdvert(); lock.withLock { frozenUntil = .distantPast }
             log("\(d.info.name) is Primary now. This Mac continues as a client."); onStatus?(); return LinkMessage("ok")

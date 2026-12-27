@@ -6,43 +6,82 @@ import NuzevaStore
 public final class SyncClient: @unchecked Sendable {
     struct State: Codable { var base: [String: String] = [:], remote: [String: String] = [:], rev = 0, deskPulled = 0, deskPushed = 0, primary = "" }
     private unowned let node: NodeLink
-    private let file: URL, lock = NSRecursiveLock(), gate = AsyncGate()
+    /// gate lets one sync run at a time, cycles one whole round, saving keeps the newest state the last one written.
+    private let file: URL, lock = NSRecursiveLock(), gate = AsyncGate(), cycles = AsyncGate(), saving = NSLock()
     private var state: State, channel: Channel?
+    /// The connection attempt every caller waits for. turn goes up on each disconnect, so an attempt begun before one is not used after it.
+    private var linking: Task<Channel, Error>?, turn = 0
+    /// era goes up on each reset, so a round begun before one cannot write its old answers back.
+    private var era = 0, forced = 0
+    /// How many connection attempts were made, for tests.
+    private(set) var attempts = 0
     private var current = SyncStatus(), lastError = "", massWarned = false, wasConnected = false
 
     init(_ n: NodeLink) { node = n; file = n.paths.file("sync.json"); state = SafeFile.load(State.self, from: file) ?? State() }
     var status: SyncStatus { lock.withLock { current } }
     private func set(_ f: (inout SyncStatus) -> Void) { let ch = lock.withLock { () -> Bool in let b = current; f(&current); return b != current }; if ch { node.onStatus?() } }
-    private func persist() { try? SafeFile.save(lock.withLock { state }, to: file) }
-    func reset(keepBase: Bool) { disconnect(); lock.withLock { let b = keepBase ? state.base : [:]; state = State(); state.base = b }; persist() }
-    func seedBase(_ files: [String: String]) { lock.withLock { state.base = files }; persist() }
-    func disconnect() { lock.withLock { let c = channel; channel = nil; return c }?.close(); set { $0.connected = false } }
+    private func persist() { saving.withLock { try? SafeFile.save(lock.withLock { state }, to: file) } }
+    /// Changes the saved state, unless it was reset since the caller read it.
+    private func keep(_ e: Int, _ f: (inout State) -> Void) throws {
+        guard lock.withLock({ if era != e { return false }; f(&state); return true }) else { throw NuzevaError("The Primary changed. Connecting to it.") }
+    }
+    func reset(keepBase: Bool) { disconnect(); lock.withLock { let b = keepBase ? state.base : [:]; state = State(); state.base = b; era += 1 }; persist() }
+    func seedBase(_ files: [String: String]) { lock.withLock { state.base = files; era += 1 }; persist() }
+    func disconnect() { lock.withLock { let c = channel; channel = nil; linking = nil; turn += 1; return c }?.close(); set { $0.connected = false } }
+    /// Drops this connection only. Another caller may already have made a newer one, which stays.
+    private func drop(_ c: Channel) {
+        c.close()
+        if lock.withLock({ if channel === c { channel = nil }; return channel == nil }) { set { $0.connected = false } }
+    }
 
-    private func link() async throws -> Channel {
-        if let c = lock.withLock({ channel }) { return c }
-        guard let p = node.fleet.fleet.primary, p.id != node.me.id else { throw NuzevaError("No Primary is set.") }
-        let c = try await node.connect(id: p.id, addresses: p.addresses, port: p.port, pinned: p.fingerprint)
-        lock.withLock { channel = c }
-        return c
+    /// The open connection, or the one attempt to make it that everybody shares.
+    func link() async throws -> Channel {
+        let (open, job) = lock.withLock { () -> (Channel?, Task<Channel, Error>?) in
+            if let channel { return (channel, nil) }
+            if let linking { return (nil, linking) }
+            let node = self.node, mine = turn
+            let t = Task { try await self.dial(node, mine) }
+            linking = t; attempts += 1; return (nil, t)
+        }
+        if let open { return open }
+        return try await job!.value
+    }
+    private func dial(_ node: NodeLink, _ mine: Int) async throws -> Channel {
+        do {
+            guard let p = node.fleet.fleet.primary, p.id != node.me.id else { throw NuzevaError("No Primary is set.") }
+            let c = try await node.connect(id: p.id, addresses: p.addresses, port: p.port, pinned: p.fingerprint)
+            guard lock.withLock({ if turn != mine { return false }; channel = c; linking = nil; return true }) else { c.close(); throw NuzevaError("The connection closed.") }
+            return c
+        } catch { lock.withLock { if turn == mine { linking = nil } }; throw error }
     }
     public func ask(_ m: LinkMessage, timeout: Double = 60) async throws -> LinkMessage {
-        do { return try await link().ask(m, timeout: timeout) }
-        catch let e as NuzevaError where Self.fatal(e) { disconnect(); throw e }
+        let c = try await link()
+        do { return try await c.ask(m, timeout: timeout) }
+        catch let e as NuzevaError where Self.fatal(e) { drop(c); throw e }
     }
     private static func fatal(_ e: NuzevaError) -> Bool { ["closed the connection", "stopped answering", "Sending failed", "unreadable", "connection closed", "reset by peer", "Socket", "Network", "canceled", "cancelled"].contains { e.message.localizedCaseInsensitiveContains($0) } }
 
+    /// Says whether this is news.
+    private func flip(_ on: Bool) -> Bool { lock.withLock { let news = wasConnected != on; wasConnected = on; return news } }
+    /// One round at a time. A caller that waited behind a full round which began after it asked is already served by it.
     func cycle(forceScan: Bool) async {
+        let asked = lock.withLock { forced }
+        await cycles.enter(); defer { cycles.leave() }
+        guard lock.withLock({ if forced > asked { return false }; if forceScan { forced += 1 }; return true }) else { return }
+        await round(forceScan)
+    }
+    private func round(_ forceScan: Bool) async {
         do {
             let h = try await hello()
-            if !wasConnected { wasConnected = true; node.log("Connected to \(node.fleet.fleet.primary?.info.name ?? "the Primary") over \(status.link?.rawValue ?? "the network")") }
-            let stale = lock.withLock { h.rev != state.rev || h.deskRev != state.deskPulled || state.deskPushed != node.store.desk.rev }
+            if flip(true) { node.log("Connected to \(node.fleet.fleet.primary?.info.name ?? "the Primary") over \(status.link?.rawValue ?? "the network")") }
+            let desk = node.store.desk.rev, stale = lock.withLock { h.rev != state.rev || h.deskRev != state.deskPulled || state.deskPushed != desk }
             if h.ready, stale || forceScan { try await sync(full: false) }
             set { $0.error = h.ready ? nil : (h.why.isEmpty ? "The Primary's data drive is away." : h.why) }
             if h.order == "becomePrimary" { do { try await node.becomePrimary() } catch { node.log("The Primary was not moved: \(error.localizedDescription)") } }
         } catch {
             disconnect()
-            if wasConnected { wasConnected = false; node.log("The Primary went away. Notes keep working and changes wait.") }
-            set { $0.error = error.localizedDescription; $0.waiting = self.countWaiting() }
+            if flip(false) { node.log("The Primary went away. Notes keep working and changes wait.") }
+            let n = countWaiting(); set { $0.error = error.localizedDescription; $0.waiting = n }
             await lookForPrimary()
         }
     }
@@ -82,22 +121,20 @@ public final class SyncClient: @unchecked Sendable {
     /// One full round: desk data, then files. \`full\` also brings every attachment, for a Primary move.
     func sync(full: Bool) async throws {
         await gate.enter(); defer { gate.leave() }
-        try node.store.requireWritable()
+        let at = node.store.view, vault = at.vault; try at.requireWritable()
         set { $0.syncing = true }; defer { set { $0.syncing = false } }
         try await syncDesk()
-        let since = lock.withLock { state.rev }
+        let (since, mine) = lock.withLock { (state.rev, era) }
         let m = try await ask(LinkMessage("manifest", .object(["since": .number(Double(since))])), timeout: 300)
         let changes = try Coding.decoder.decode([String: Ledger.Entry].self, from: m.body)
-        var st = lock.withLock { state }
+        var st = lock.withLock { state }; try keep(mine) { _ in }
         for (p, e) in changes where VaultRules.safe(p) { st.remote[p] = e.sha }
-        let vault = node.store.vault
         var local = try vault.scan().mapValues(\.sha)
-        let bring = full || node.store.config.keepAttachments
+        let bring = full || at.config.keepAttachments
         let lost = st.base.filter { VaultRules.isNote($0.key) && local[$0.key] == nil }
         let baseNotes = st.base.keys.filter(VaultRules.isNote).count
         let holdDeletes = Ledger.suspicious(gone: lost.count, of: baseNotes)
-        if holdDeletes, !massWarned { massWarned = true; node.log("\(lost.count) notes vanished on this Mac at once. They were not deleted elsewhere and are being brought back.") }
-        if !holdDeletes { massWarned = false }
+        if lock.withLock({ let news = holdDeletes && !massWarned; massWarned = holdDeletes; return news }) { node.log("\(lost.count) notes vanished on this Mac at once. They were not deleted elsewhere and are being brought back.") }
 
         // A change of upper and lower case is a rename, not a delete and an add.
         for old in lost.keys {
@@ -121,7 +158,7 @@ public final class SyncClient: @unchecked Sendable {
                 continue
             }
             if r == nil { b = nil }
-            let (op, sha) = try await upload(p, base: b)
+            let (op, sha) = try await upload(p, from: vault, base: b)
             switch op {
             case "ok": st.base[p] = sha; st.remote[p] = sha
             case "both", "stale":
@@ -130,7 +167,9 @@ public final class SyncClient: @unchecked Sendable {
             default: break
             }
         }
-        lock.withLock { state.base = st.base; state.remote = st.remote }; persist()
+        // What was done in a folder that is no longer the vault is not remembered, so the next round does it again in the new one.
+        func still() throws { guard node.store.vault === vault else { throw NuzevaError("The data folder changed during a sync. Trying again.") } }
+        try still(); try keep(mine) { $0.base = st.base; $0.remote = st.remote }; persist()
         for p in pulls {
             guard let want = st.remote[p] else { continue }
             let data = try await download(p)
@@ -140,9 +179,9 @@ public final class SyncClient: @unchecked Sendable {
             if case .keptBoth(let copy) = try vault.save(data, to: p, expected: local[p], from: node.fleet.fleet.primary?.info.name) { node.log("Two copies kept: \(copy)") }
             st.base[p] = got
             changedHere = true
-            lock.withLock { state.base[p] = st.base[p]; state.remote[p] = st.remote[p] }
+            try still(); try keep(mine) { $0.base[p] = st.base[p]; $0.remote[p] = st.remote[p] }
         }
-        lock.withLock { state.rev = m.args["rev"]?.int ?? since }; persist()
+        try keep(mine) { $0.rev = m.args["rev"]?.int ?? since }; persist()
         if changedHere { node.onVaultChanged?() }
         // Files made by a conflict on the Primary carry a newer number, so the next round brings them.
         set { $0.lastSync = Date(); $0.waiting = 0; $0.error = nil }
@@ -150,17 +189,18 @@ public final class SyncClient: @unchecked Sendable {
 
     private func syncDesk() async throws {
         let desk = node.store.desk
-        let (pushed, pulled) = lock.withLock { (state.deskPushed, state.deskPulled) }
-        let at = desk.rev, out = desk.since(pushed)
+        let (pushed, pulled, mine) = lock.withLock { (state.deskPushed, state.deskPulled, era) }
+        let (at, out) = try desk.changes(since: pushed)
         for start in stride(from: 0, to: out.count, by: 500) { _ = try await ask(LinkMessage("desk.push", body: try Coding.encoder.encode(Array(out[start..<min(out.count, start + 500)])))) }
         let r = try await ask(LinkMessage("desk.pull", .object(["since": .number(Double(pulled))])), timeout: 120)
-        let took = try desk.merge(try Coding.decoder.decode([DeskRecord].self, from: r.body))
-        lock.withLock { state.deskPulled = r.args["rev"]?.int ?? pulled; state.deskPushed = took == 0 ? desk.rev : at }
+        try desk.merge(try Coding.decoder.decode([DeskRecord].self, from: r.body))
+        // Only what was sent counts as sent. An edit made during the pull has a higher number and goes with the next round.
+        try keep(mine) { $0.deskPulled = r.args["rev"]?.int ?? pulled; $0.deskPushed = at }
         persist()
     }
 
-    private func upload(_ p: String, base: String?) async throws -> (String, String) {
-        let data = try Data(contentsOf: node.store.vault.url(p), options: .mappedIfSafe), sha = Hash.sha256(data)
+    private func upload(_ p: String, from vault: Vault, base: String?) async throws -> (String, String) {
+        let data = try Data(contentsOf: vault.url(p), options: .mappedIfSafe), sha = Hash.sha256(data)
         var at = 0
         while true {
             let part = data.subdata(in: at..<min(data.count, at + NodeLink.chunk))

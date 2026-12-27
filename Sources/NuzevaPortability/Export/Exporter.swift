@@ -72,8 +72,9 @@ enum Exporter {
     static func summary(_ c: PortabilityContext) throws -> ExportSummary {
         var s = ExportSummary()
         for r in c.store.desk.everything() where !r.deleted { if let g = DeskGroup.byKind[r.kind] { s.desk[g, default: 0] += 1 } }
-        for i in try VaultListing(c.store.vault).items {
-            if !i.isNote { s.attachments += 1; s.attachmentBytes += i.size } else if let t = (try? c.store.vault.read(i.path)).flatMap(NoteFacts.text), NoteFacts.isSecret(t) { s.secret += 1 } else { s.notes += 1 }
+        let vault = c.store.vault
+        for i in try VaultListing(vault).items {
+            if !i.isNote { s.attachments += 1; s.attachmentBytes += i.size } else if let t = (try? vault.read(i.path)).flatMap(NoteFacts.text), NoteFacts.isSecret(t) { s.secret += 1 } else { s.notes += 1 }
         }
         s.articles = (try? OwnArticles.count(c.ownWiki)) ?? 0
         return s
@@ -82,7 +83,7 @@ enum Exporter {
     static func export(_ c: PortabilityContext, scope: ExportScope, to url: URL, now: Date = Date(), progress: (Double) -> Void) throws -> ExportReport {
         guard !scope.isEmpty else { throw NuzevaError("Choose something to export first.") }
         if scope.secretNotes, !c.secretsUnlocked { throw NuzevaError("Unlock secret notes before including them.") }
-        let fm = FileManager.default, scrub = PrivacyScrubber(c.marks), vault = c.store.vault; var check = PrivacyCheck(scrub)
+        let fm = FileManager.default, scrub = PrivacyScrubber(c.marks), at = c.store.view, vault = at.vault; var check = PrivacyCheck(scrub)
         let work = fm.temporaryDirectory.appendingPathComponent("nuzeva-export-\(UUID().uuidString)", isDirectory: true); try fm.createDirectory(at: work, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: work) }
         var files: [Manifest.File] = [], sources: [String: URL] = [:], counts = Manifest.Counts(), notes: [String] = []
@@ -92,7 +93,7 @@ enum Exporter {
         }
         if scope.settings {
             let p = PortableSettings.portable(c.prefs); if check.record("Settings", p) { try write(try Coding.encoder.encode(p), "settings/appearance.json") }
-            try write(try Coding.encoder.encode(["keepAttachments": c.store.config.keepAttachments]), "settings/local.json")
+            try write(try Coding.encoder.encode(["keepAttachments": at.config.keepAttachments]), "settings/local.json")
         }
         // Notes. The whole vault is read once, also when only desk data is wanted, to know which notes are secret.
         let list = try VaultListing(vault).items; var secret: Set<String> = [], open: [String] = [], unread = 0

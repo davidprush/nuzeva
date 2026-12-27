@@ -11,6 +11,9 @@ let mlx: [Target.Dependency] = [
     .product(name: "Tokenizers", package: "swift-transformers")
 ]
 
+/// These hold the data every other module shares between threads, so the compiler checks them with the full Swift 6 rules.
+let strict: [SwiftSetting] = [.swiftLanguageMode(.v6)]
+
 let package = Package(
     name: "Nuzeva",
     platforms: [.macOS(.v15)],
@@ -25,11 +28,11 @@ let package = Package(
         .package(url: "https://github.com/huggingface/swift-transformers", from: "1.3.0")
     ],
     targets: [
-        .target(name: "NuzevaCore", dependencies: []),
-        .target(name: "NuzevaStore", dependencies: ["NuzevaCore"]),
-        .target(name: "NuzevaBrain", dependencies: ["NuzevaCore", "NuzevaStore"]),
+        .target(name: "NuzevaCore", dependencies: [], swiftSettings: strict),
+        .target(name: "NuzevaStore", dependencies: ["NuzevaCore"], swiftSettings: strict),
+        .target(name: "NuzevaBrain", dependencies: ["NuzevaCore", "NuzevaStore"], swiftSettings: strict),
         .target(name: "NuzevaAdopt", dependencies: ["NuzevaCore", "NuzevaStore", "NuzevaBrain"]),
-        .target(name: "NuzevaLink", dependencies: ["NuzevaCore", "NuzevaStore"]),
+        .target(name: "NuzevaLink", dependencies: ["NuzevaCore", "NuzevaStore"], swiftSettings: strict),
         .target(name: "NuzevaFeeds", dependencies: ["NuzevaCore"]),
         .target(name: "NuzevaHazards", dependencies: ["NuzevaCore"]),
         .target(name: "NuzevaMarkets", dependencies: ["NuzevaCore"]),

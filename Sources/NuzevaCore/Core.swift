@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 
 public enum Nuzeva {
-    public static let version = "1.1.0"
+    public static let version = "1.1.1"
     public static let build = "1"
     public static let bundleID = "com.nuzeva.app"
     public static let port: UInt16 = 48021
@@ -170,10 +170,11 @@ public enum SafeFile {
 }
 
 public enum Log {
-    nonisolated(unsafe) public static var sink: ((String) -> Void)?
+    nonisolated(unsafe) private static var output: ((String) -> Void)?
     private static let lock = NSLock()
+    public static var sink: ((String) -> Void)? { get { lock.withLock { output } } set { lock.withLock { output = newValue } } }
     public static func info(_ message: String) {
-        lock.withLock { if let sink { sink(message) } else { FileHandle.standardError.write(Data("[\(Clock.format(Date(), "HH:mm:ss"))] \(message)\n".utf8)) } }
+        lock.withLock { if let output { output(message) } else { FileHandle.standardError.write(Data("[\(Clock.format(Date(), "HH:mm:ss"))] \(message)\n".utf8)) } }
     }
 }
 

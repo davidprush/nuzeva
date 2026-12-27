@@ -16,7 +16,8 @@ public final class SearchIndex: @unchecked Sendable {
     private var vectors: [String: [Float]] = [:]
     /// Vectors saved by an earlier run, for the graph only. Reading them starts no model and does not change how search works.
     private var saved: [String: [Float]] = [:], pairs: (key: [Int], list: [(String, String, Float)])?, round = 0
-    public private(set) var vectorModel = ""
+    private var model = ""
+    public var vectorModel: String { lock.withLock { model } }
 
     public init(_ url: URL) throws {
         db = try SQLite(url)
@@ -67,7 +68,7 @@ public final class SearchIndex: @unchecked Sendable {
         let rows = (try? db.run("SELECT v.path p, v.v v FROM vec v JOIN seen s ON s.path=v.path AND s.sha=v.sha WHERE v.model=?", [.text(model)])) ?? []
         return Dictionary(uniqueKeysWithValues: rows.map { ($0.text("p"), $0.blob("v").withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }) })
     }
-    public func loadVectors(model: String) { let map = stored(model); lock.withLock { vectors = map; vectorModel = model; round += 1 } }
+    public func loadVectors(model: String) { let map = stored(model); lock.withLock { vectors = map; self.model = model; round += 1 } }
     /// Gets the graph's suggestions ready away from the main thread.
     public func prepareGraph(_ index: BrainIndex, model: String) {
         if !model.isEmpty, lock.withLock({ vectors.isEmpty }) { let map = stored(model); lock.withLock { if map != saved { saved = map; round += 1 } } }
@@ -85,7 +86,7 @@ public final class SearchIndex: @unchecked Sendable {
     }
     public func store(_ list: [(note: Note, vector: [Float])], model: String) throws {
         try db.transaction { for (n, v) in list { try db.run("INSERT OR REPLACE INTO vec VALUES(?,?,?,?)", [.text(n.path), .text(n.sha), .text(model), .blob(v.withUnsafeBytes { Data($0) })]) } }
-        lock.withLock { round += 1; if vectorModel != model { vectors = [:]; vectorModel = model }; for (n, v) in list { vectors[n.path] = v } }
+        lock.withLock { round += 1; if self.model != model { vectors = [:]; self.model = model }; for (n, v) in list { vectors[n.path] = v } }
     }
     public var vectorCount: Int { lock.withLock { vectors.count } }
     static func dot(_ a: [Float], _ b: [Float]) -> Float { a.count == b.count && !a.isEmpty ? vDSP.dot(a, b) : 0 }

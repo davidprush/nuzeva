@@ -13,7 +13,7 @@ Nuzeva is a native macOS app for Apple Silicon. It brings together notes, news, 
 - **Desktop only.** There is no web interface. To use Nuzeva on another Mac, install Nuzeva there; a remote Mac joins only as a local client.
 - **No password.** Nothing uses `sudo` or asks for the Mac's password. macOS may still ask you to allow access to folders, external drives or the local network.
 
-Current version: 1.1.0, build 28.
+Current version: 1.1.1, build 29.
 
 ## Contents
 
@@ -307,7 +307,7 @@ The command-line tool is the same program as the app:
 
     git clone https://github.com/davidprush/nuzeva.git nuzeva
     cd nuzeva
-    scripts/build_dmg.sh          # builds dist/Nuzeva.app and dist/Nuzeva.dmg, and writes dist/Nuzeva.dmg.sha256
+    scripts/build_dmg.sh          # builds dist/Nuzeva.app and dist/Nuzeva-VERSION.dmg, writes its .sha256, and keeps debug symbols outside the app
 
     swift build -c release -j 2
     NUZEVA_WORKER=.build/release/NuzevaMLXWorker swift test -c release -j 2
@@ -391,7 +391,7 @@ Two install checks use made-up data as well:
 
 | Script | Purpose |
 | --- | --- |
-| `scripts/build_dmg.sh` | Builds `dist/Nuzeva.app` and `dist/Nuzeva.dmg` |
+| `scripts/build_dmg.sh` | Builds `dist/Nuzeva.app` and `dist/Nuzeva-VERSION.dmg`, and archives debug symbols outside the app |
 | `scripts/check_install.sh` | Installs from the DMG into a scratch folder and checks the headless Primary, a joining client, relaunch and an absent Primary, with made-up data |
 | `scripts/check_ssh.sh` | Checks `nuzeva push` against a throwaway SSH server on 127.0.0.1 with its own keys. Changes no SSH settings |
 | `scripts/capture.sh` | Opens the app on each tab and saves a picture of its real window |

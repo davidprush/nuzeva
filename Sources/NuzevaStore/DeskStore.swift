@@ -3,21 +3,25 @@ import NuzevaCore
 
 /// Desk records in one file per kind. Safe to use from any thread.
 public final class DeskStore: @unchecked Sendable {
-    public private(set) var folder: URL
     public let device: String
     private let lock = NSRecursiveLock()
+    private var place: URL, open = true, changed: (@Sendable (String) -> Void)?
     private var records: [String: [String: DeskRecord]] = [:]
     private var counter = 0
-    public var writable = true
-    public var onChange: (@Sendable (String) -> Void)?
+    public var folder: URL { lock.withLock { place } }
+    public var writable: Bool { get { lock.withLock { open } } set { lock.withLock { open = newValue } } }
+    /// Called after a change, never while the lock is held.
+    public var onChange: (@Sendable (String) -> Void)? { get { lock.withLock { changed } } set { lock.withLock { changed = newValue } } }
+    /// Call with the lock held, so the drive cannot go away between the check and the write.
+    private func requireOpen() throws { guard open else { throw NuzevaError("The data drive is not connected, so nothing can be changed right now.") } }
 
     public init(folder: URL, device: String) {
-        self.folder = folder; self.device = device
+        place = folder; self.device = device
         load()
     }
     private func load() {
         records = [:]; counter = 0
-        for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where f.pathExtension == "json" && !f.lastPathComponent.contains("unreadable") {
+        for f in (try? FileManager.default.contentsOfDirectory(at: place, includingPropertiesForKeys: nil)) ?? [] where f.pathExtension == "json" && !f.lastPathComponent.contains("unreadable") {
             guard let list = SafeFile.load([DeskRecord].self, from: f) else { continue }
             for r in list { records[r.kind, default: [:]][r.id] = r; counter = max(counter, r.rev) }
         }
@@ -26,7 +30,7 @@ public final class DeskStore: @unchecked Sendable {
 
     private func persist(_ kind: String) throws {
         let list = (records[kind] ?? [:]).values.sorted { $0.id < $1.id }
-        try SafeFile.save(list, to: folder.appendingPathComponent("\(kind).json"))
+        try SafeFile.save(list, to: place.appendingPathComponent("\(kind).json"))
     }
 
     public func all<T: DeskItem>(_ type: T.Type) -> [T] {
@@ -38,9 +42,9 @@ public final class DeskStore: @unchecked Sendable {
     }
     public func put<T: DeskItem>(_ item: T) throws { try put([item]) }
     public func put<T: DeskItem>(_ items: [T]) throws {
-        guard writable else { throw NuzevaError("The data drive is not connected, so nothing can be changed right now.") }
         guard !items.isEmpty else { return }
         try lock.withLock {
+            try requireOpen()
             let before = records[T.kind]
             for item in items {
                 let old = records[T.kind]?[item.id]
@@ -58,8 +62,8 @@ public final class DeskStore: @unchecked Sendable {
     private static func known(_ key: String, in body: [String: JSON]) -> Bool { optionalKeys.contains(key) }
 
     public func delete<T: DeskItem>(_ type: T.Type, _ id: String) throws {
-        guard writable else { throw NuzevaError("The data drive is not connected, so nothing can be changed right now.") }
         try lock.withLock {
+            try requireOpen()
             guard var r = records[T.kind]?[id] else { return }
             counter += 1
             r.deleted = true; r.updated = max(Date(), r.updated.addingTimeInterval(0.001)); r.device = device; r.rev = counter
@@ -70,14 +74,16 @@ public final class DeskStore: @unchecked Sendable {
     }
 
     public func since(_ rev: Int) -> [DeskRecord] { lock.withLock { records.values.flatMap(\.values).filter { $0.rev > rev } }.sorted { $0.rev < $1.rev } }
+    /// The number the records are at and those above rev, read in one step, so nothing falls between the two. Throws while the drive is away.
+    public func changes(since rev: Int) throws -> (rev: Int, records: [DeskRecord]) { try lock.withLock { try requireOpen(); return (counter, since(rev)) } }
     public func everything() -> [DeskRecord] { since(-1) }
 
     /// Takes records from another Mac. Returns how many replaced ours.
     @discardableResult
     public func merge(_ incoming: [DeskRecord]) throws -> Int {
-        guard writable else { throw NuzevaError("The data drive is not connected.") }
         var touched: Set<String> = [], taken = 0
         try lock.withLock {
+            try requireOpen()
             for r in incoming where r.kind.range(of: "^[a-z][a-z0-9-]{0,40}$", options: .regularExpression) != nil {
                 if let mine = records[r.kind]?[r.id], !r.beats(mine) { continue }
                 counter += 1
@@ -105,11 +111,11 @@ public final class DeskStore: @unchecked Sendable {
     /// the one it replaces is as new. Either all of them are stored or none.
     @discardableResult
     public func overwrite(_ incoming: [DeskRecord]) throws -> [DeskRecord] {
-        guard writable else { throw NuzevaError("The data drive is not connected, so nothing can be changed right now.") }
         var out: [DeskRecord] = []
         let touched = Set(incoming.map(\.kind))
         guard touched.allSatisfy({ $0.range(of: "^[a-z][a-z0-9-]{0,40}$", options: .regularExpression) != nil }) else { throw NuzevaError("That kind of item is not allowed.") }
         try lock.withLock {
+            try requireOpen()
             let before = records, was = counter
             for r in incoming {
                 counter += 1
@@ -122,5 +128,10 @@ public final class DeskStore: @unchecked Sendable {
         touched.forEach { onChange?($0) }
         return out
     }
-    public func switchFolder(_ url: URL) { lock.withLock { folder = url; load() } }
+    /// Moves to another folder with the records held now, so a change made during the copy comes along. commit runs last; if it fails nothing moved.
+    func carry(to url: URL, commit: () throws -> Void) throws {
+        try lock.withLock { let old = place; place = url; do { for k in records.keys { try persist(k) }; try commit() } catch { place = old; throw error } }
+    }
+    /// Changes the folder and whether it can be written in one step.
+    public func switchFolder(_ url: URL, writable: Bool) { lock.withLock { place = url; open = writable; load() } }
 }

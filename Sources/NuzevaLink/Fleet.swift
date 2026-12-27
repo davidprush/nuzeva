@@ -22,9 +22,9 @@ public struct Fleet: Codable, Sendable, Equatable {
 
 public final class FleetStore: @unchecked Sendable {
     private let file: URL, lock = NSRecursiveLock()
-    private var value: Fleet
+    private var value: Fleet, changed: (@Sendable () -> Void)?
     public let me: String
-    public var onChange: (@Sendable () -> Void)?
+    public var onChange: (@Sendable () -> Void)? { get { lock.withLock { changed } } set { lock.withLock { changed = newValue } } }
     public init(_ paths: AppPaths, me: Device) {
         file = paths.file("fleet.json"); self.me = me.id
         value = SafeFile.load(Fleet.self, from: file) ?? Fleet(me: me)

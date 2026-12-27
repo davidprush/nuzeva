@@ -19,41 +19,55 @@ public struct SyncStatus: Sendable, Equatable {
 public final class NodeLink: @unchecked Sendable {
     public let me: NodeIdentity, info: MacInfo, store: DataStore, fleet: FleetStore, pairing: PairingDesk, ledger: Ledger
     let paths: AppPaths, headless: Bool
-    public private(set) var port: UInt16
+    /// Guards every field below it. Callbacks, fleet edits and scans run without it.
     let lock = NSRecursiveLock()
-    var listener: NWListener?, browser: NWBrowser?
+    private var listener: NWListener?, browser: NWBrowser?, tasks: [Task<Void, Never>] = [], usedPort: UInt16
+    /// start and stop count here, so work begun before a stop cannot put anything back after it.
+    private var running = false, run = 0
+    private let scans = Turns(), adverts = NSLock()
+    public var port: UInt16 { lock.withLock { usedPort } }
     var found: [String: NearbyMac] = [:], seesSelf = false
     var frozenUntil = Date.distantPast, frozenFor = ""
-    var client: SyncClient!
-    var tasks: [Task<Void, Never>] = []
+    private(set) var client: SyncClient!
     private var eventList: [LinkEvent]
     var uploads: [String: (url: URL, size: Int64)] = [:]
     var orders: [String: String] = [:]
     var served: [ObjectIdentifier: Channel] = [:]
 
-    public var onEvent: (@Sendable (LinkEvent) -> Void)?
-    public var onVaultChanged: (@Sendable () -> Void)?
-    public var onStatus: (@Sendable () -> Void)?
+    private struct Handlers: Sendable {
+        var event: (@Sendable (LinkEvent) -> Void)?, vault: (@Sendable () -> Void)?, status: (@Sendable () -> Void)?
+        var request: (@Sendable (LinkMessage) async throws -> LinkMessage?)?
+        var reaches: @Sendable () async -> Bool = { true }
+    }
+    private var handlers = Handlers()
+    private func handler<T>(_ k: KeyPath<Handlers, T>) -> T { lock.withLock { handlers[keyPath: k] } }
+    private func handle(_ f: (inout Handlers) -> Void) { lock.withLock { f(&handlers) } }
+    public var onEvent: (@Sendable (LinkEvent) -> Void)? { get { handler(\.event) } set { handle { $0.event = newValue } } }
+    public var onVaultChanged: (@Sendable () -> Void)? { get { handler(\.vault) } set { handle { $0.vault = newValue } } }
+    public var onStatus: (@Sendable () -> Void)? { get { handler(\.status) } set { handle { $0.status = newValue } } }
     /// Answers requests that belong to other modules: news, library search, the Primary's model.
-    public var onRequest: (@Sendable (LinkMessage) async throws -> LinkMessage?)?
+    public var onRequest: (@Sendable (LinkMessage) async throws -> LinkMessage?)? { get { handler(\.request) } set { handle { $0.request = newValue } } }
+    /// False while macOS keeps this app off the local network. Set in init. Tests replace it.
+    public var reachesNetwork: @Sendable () async -> Bool { get { handler(\.reaches) } set { handle { $0.reaches = newValue } } }
 
-    /// False while macOS keeps this app off the local network. Tests replace it.
-    public lazy var reachesNetwork: @Sendable () async -> Bool = { [weak self, id = me.id] in
-        guard let self, self.listener != nil else { return true }
+    private func seesNetwork() async -> Bool {
+        let (listens, browses) = lock.withLock { (listener != nil, browser != nil) }
+        guard listens else { return true }
         // The browser that is already running answers this. A second one is opened only when there is none.
-        guard self.browser != nil else { return await NodeLink.seesOwnAdvert(id) }
-        for _ in 0..<20 { if self.lock.withLock({ self.seesSelf }) { return true }; try? await Task.sleep(nanoseconds: 100_000_000) }
+        guard browses else { return await NodeLink.seesOwnAdvert(me.id) }
+        for _ in 0..<20 { if lock.withLock({ seesSelf }) { return true }; try? await Task.sleep(nanoseconds: 100_000_000) }
         return false
     }
 
     public init(paths: AppPaths, store: DataStore, name: String? = nil, port: UInt16 = Nuzeva.port, headless: Bool = false) throws {
-        self.paths = paths; self.store = store; self.port = port; self.headless = headless
+        self.paths = paths; self.store = store; usedPort = port; self.headless = headless
         me = try NodeIdentity.loadOrCreate(paths)
         info = MacInfo.current(name: name)
         fleet = FleetStore(paths, me: Device(id: me.id, info: info, fingerprint: me.fingerprint, addresses: Interfaces.reachableNames(), port: port, headless: headless))
         pairing = PairingDesk(paths); ledger = Ledger(paths)
         eventList = SafeFile.load([LinkEvent].self, from: paths.file("events.json")) ?? []
         client = SyncClient(self)
+        handlers.reaches = { [weak self] in await self?.seesNetwork() ?? true }
     }
 
     public var events: [LinkEvent] { lock.withLock { eventList } }
@@ -68,9 +82,11 @@ public final class NodeLink: @unchecked Sendable {
     public var isFrozen: Bool { lock.withLock { frozenUntil > Date() } }
 
     public func start(browse: Bool = true) async throws {
-        try await listen()
-        if browse { startBrowser() }
-        tasks.append(Task.detached { [weak self] in
+        let mine: Int? = lock.withLock { if running { return nil }; running = true; run += 1; return run }
+        guard let mine else { return }
+        do { try await listen(mine) } catch { lock.withLock { if run == mine { running = false } }; throw error }
+        if browse { startBrowser(mine) }
+        let t = Task.detached { [weak self] in
             var beat = 0
             while !Task.isCancelled {
                 guard let self else { return }
@@ -81,36 +97,53 @@ public final class NodeLink: @unchecked Sendable {
                 beat += 1
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
             }
-        })
+        }
+        if !keep(mine, { tasks.append(t) }) { t.cancel() }
     }
+    /// Stores something for this run. False when the link was stopped meanwhile, so the caller puts it away.
+    private func keep(_ mine: Int, _ f: () -> Void) -> Bool { lock.withLock { guard running, run == mine else { return false }; f(); return true } }
     public func stop() {
-        tasks.forEach { $0.cancel() }; tasks = []
-        listener?.cancel(); browser?.cancel(); listener = nil; browser = nil
-        lock.withLock { let l = Array(served.values); served = [:]; return l }.forEach { $0.close() }
+        let (t, l, b, s) = lock.withLock { () -> ([Task<Void, Never>], NWListener?, NWBrowser?, [Channel]) in
+            defer { running = false; tasks = []; listener = nil; browser = nil; served = [:] }
+            return (tasks, listener, browser, Array(served.values))
+        }
+        t.forEach { $0.cancel() }; l?.cancel(); b?.cancel(); s.forEach { $0.close() }
         client.disconnect()
     }
+    /// Keeps an accepted connection. False when the link is stopped.
+    func admit(_ ch: Channel) -> Bool { lock.withLock { if running { served[ObjectIdentifier(ch)] = ch }; return running } }
     /// Runs one round now, for buttons and tests.
     public func syncNow() async { if isPrimary { scanAsPrimary() } else { await client.cycle(forceScan: true) } }
 
+    /// One scan at a time. Calls that arrive during a scan share the next one.
     public func scanAsPrimary() {
-        guard store.isReady, let files = try? store.vault.scan() else { return }
-        let was = ledger.held.count
-        if ledger.update(files) { onVaultChanged?() }
-        if ledger.held.count > 0, was == 0 { log("\(ledger.held.count) notes vanished from the vault at once. Other Macs keep theirs until you confirm.") }
+        var changed = false, lost = 0
+        scans.share {
+            let v = store.view, from = ledger.rev
+            guard v.isReady, let files = try? v.vault.scan(), store.vault === v.vault else { return }
+            let was = ledger.held.count
+            changed = ledger.update(files, asOf: from)
+            let now = ledger.held.count; if now > 0, was == 0 { lost = now }
+        }
+        if changed { onVaultChanged?() }
+        if lost > 0 { log("\(lost) notes vanished from the vault at once. Other Macs keep theirs until you confirm.") }
     }
-    public func confirmDeletions() { if let f = try? store.vault.scan() { ledger.update(f, allowMassDelete: true); onVaultChanged?() } }
+    /// Takes the vault as it is now, however many files are gone.
+    private func acceptFiles() throws { try scans.alone { let v = store.view; try v.requireWritable(); let from = ledger.rev; ledger.update(try v.vault.scan(), allowMassDelete: true, asOf: from) } }
+    public func confirmDeletions() { if (try? acceptFiles()) != nil { onVaultChanged?() } }
     /// Puts vanished notes back from the versions Nuzeva kept.
     public func restoreVanished() -> Int {
-        var n = 0
-        for p in ledger.held { if let sha = ledger.live()[p], let d = store.vault.history.data(sha), (try? store.vault.save(d, to: p, expected: nil, from: "restore")) != nil { n += 1 } }
+        var n = 0; let vault = store.vault, live = ledger.live()
+        for p in ledger.held { if let sha = live[p], let d = vault.history.data(sha), (try? vault.save(d, to: p, expected: nil, from: "restore")) != nil { n += 1 } }
         scanAsPrimary(); onVaultChanged?(); return n
     }
 
     // MARK: Listening
-    private func listen() async throws {
+    private func listen(_ mine: Int) async throws {
+        var at = port
         for attempt in 0..<20 {
-            let p = NWEndpoint.Port(rawValue: port)!
-            let params = Channel.parameters(me); params.allowLocalEndpointReuse = true
+            let p = NWEndpoint.Port(rawValue: at)!, queue = Channel.newQueue("listener")
+            let params = Channel.parameters(me, queue: queue); params.allowLocalEndpointReuse = true
             let l = try NWListener(using: params, on: p)
             l.newConnectionHandler = { [weak self] c in self?.serve(c) }
             l.service = service()
@@ -119,16 +152,18 @@ public final class NodeLink: @unchecked Sendable {
                 l.stateUpdateHandler = { s in
                     switch s { case .ready: once.run { c.resume(returning: true) }; case .failed, .cancelled: once.run { c.resume(returning: false) }; default: break }
                 }
-                l.start(queue: Channel.queue)
-                Channel.queue.asyncAfter(deadline: .now() + 5) { once.run { c.resume(returning: false) } }
+                l.start(queue: queue)
+                queue.asyncAfter(deadline: .now() + 5) { once.run { c.resume(returning: false) } }
             }
             if ok {
-                listener = l; if let real = l.port?.rawValue, real != 0 { port = real }
-                fleet.edit { f in if let i = f.devices.firstIndex(where: { $0.id == me.id }) { f.devices[i].port = port } }
-                if attempt > 0 { log("Port \(Nuzeva.port) was busy, so this Mac uses \(port).") }
+                if let real = l.port?.rawValue, real != 0 { at = real }
+                let used = at
+                guard keep(mine, { listener = l; usedPort = used }) else { l.cancel(); throw NuzevaError("Linking was stopped.") }
+                fleet.edit { f in if let i = f.devices.firstIndex(where: { $0.id == me.id }) { f.devices[i].port = used } }
+                if attempt > 0 { log("Port \(Nuzeva.port) was busy, so this Mac uses \(used).") }
                 return
             }
-            l.cancel(); port += 1
+            l.cancel(); at += 1
         }
         throw NuzevaError("No free port was found for linking.")
     }
@@ -137,8 +172,8 @@ public final class NodeLink: @unchecked Sendable {
         var t = NWTXTRecord(); t["id"] = me.id; t["name"] = info.name; t["role"] = f.primaryID == me.id ? "primary" : "client"; t["epoch"] = String(f.epoch); t["v"] = "1"
         return NWListener.Service(name: "\(info.name.prefix(40)) \(me.id.suffix(4))", type: Nuzeva.bonjourType, txtRecord: t)
     }
-    func refreshAdvert() { listener?.service = service() }
-    private func startBrowser() {
+    func refreshAdvert() { adverts.withLock { let s = service(); lock.withLock { listener }?.service = s } }
+    private func startBrowser(_ mine: Int) {
         let b = NWBrowser(for: .bonjourWithTXTRecord(type: Nuzeva.bonjourType, domain: nil), using: NWParameters())
         b.browseResultsChangedHandler = { [weak self] results, _ in
             guard let self else { return }
@@ -147,14 +182,14 @@ public final class NodeLink: @unchecked Sendable {
             self.lock.withLock { self.found = next; self.seesSelf = own }
             self.onStatus?()
         }
-        b.start(queue: Channel.queue); browser = b
+        if keep(mine, { browser = b }) { b.start(queue: Channel.newQueue("browser")) }
     }
 
     /// Lists nearby Macs without joining anything. Used by setup, before this Mac has data.
     public static func watch(_ f: @escaping @Sendable ([NearbyMac]) -> Void) -> Stopper {
         let b = NWBrowser(for: .bonjourWithTXTRecord(type: Nuzeva.bonjourType, domain: nil), using: NWParameters())
         b.browseResultsChangedHandler = { results, _ in f(read(results, except: "")) }
-        b.start(queue: Channel.queue); return Stopper { b.cancel() }
+        b.start(queue: Channel.newQueue("watch")); return Stopper { b.cancel() }
     }
     static func has(_ id: String, in r: Set<NWBrowser.Result>) -> Bool { r.contains { if case .bonjour(let t) = $0.metadata { return t["id"] == id }; return false } }
     static func read(_ results: Set<NWBrowser.Result>, except me: String) -> [NearbyMac] {
@@ -176,7 +211,7 @@ public final class NodeLink: @unchecked Sendable {
         let known = id != nil && id == fleet.fleet.primaryID ? (try? String(contentsOf: paths.file("primary-address"), encoding: .utf8)).map { [$0] } ?? [] : []
         for a in known + addresses.filter({ !known.contains($0) }) where !a.isEmpty { tries.append((.hostPort(host: NWEndpoint.Host(a), port: NWEndpoint.Port(rawValue: port)!), nil)) }
         for (e, i) in tries {
-            let ch = Channel(NWConnection(to: e, using: Channel.parameters(me, interface: i)))
+            let ch = Channel(to: e, me, interface: i)
             do {
                 try await ch.open(timeout: 3)
                 if ch.peerFingerprint == me.fingerprint { ch.close(); last = NuzevaError("That address is this Mac."); continue }
@@ -191,10 +226,10 @@ public final class NodeLink: @unchecked Sendable {
     /// It also hides every Bonjour result, even this Mac's own advert. So if this Mac cannot see itself, the permission is missing.
     static func seesOwnAdvert(_ id: String, wait: Double = 2) async -> Bool {
         await withCheckedContinuation { c in
-            let once = Once(), b = NWBrowser(for: .bonjourWithTXTRecord(type: Nuzeva.bonjourType, domain: nil), using: NWParameters())
+            let once = Once(), queue = Channel.newQueue("self"), b = NWBrowser(for: .bonjourWithTXTRecord(type: Nuzeva.bonjourType, domain: nil), using: NWParameters())
             let end: @Sendable (Bool) -> Void = { ok in once.run { b.cancel(); c.resume(returning: ok) } }
             b.browseResultsChangedHandler = { r, _ in if has(id, in: r) { end(true) } }
-            b.start(queue: Channel.queue); Channel.queue.asyncAfter(deadline: .now() + wait) { end(false) }
+            b.start(queue: queue); queue.asyncAfter(deadline: .now() + wait) { end(false) }
         }
     }
 
@@ -249,7 +284,7 @@ public final class NodeLink: @unchecked Sendable {
             guard theirs["desk"]?.string == store.desk.digest() else { throw NuzevaError("The desk data does not match yet, so the Primary was not moved. Try again.") }
             var next = fleet.fleet; next.epoch += 1; next.primaryID = me.id
             progress("Switching"); _ = try await client.ask(LinkMessage("handover", .object(["fleet": try JSON.from(next)])))
-            client.reset(keepBase: true); fleet.adopt(next); ledger.update(try store.vault.scan(), allowMassDelete: true); refreshAdvert()
+            client.reset(keepBase: true); fleet.adopt(next); try acceptFiles(); refreshAdvert()
             log("\(info.name) is now Primary. \(files.count) files checked."); onStatus?()
         } catch { _ = try? await client.ask(LinkMessage("unfreeze")); throw error }
         await announce()

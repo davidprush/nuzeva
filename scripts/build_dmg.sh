@@ -1,19 +1,38 @@
 #!/bin/zsh
-# Builds dist/Nuzeva.app and dist/Nuzeva.dmg. No sudo, no password, no network once packages are resolved.
+# Builds dist/Nuzeva.app and dist/Nuzeva-VERSION.dmg, and keeps the debug symbols of the build outside the app, in
+# ${NUZEVA_DSYM_DIR:-~/nuzeva-dsyms}/VERSION-BUILD, so a crash report can be read later. No sudo, no password, no network once
+# packages are resolved. An existing DMG of the same version is not replaced unless NUZEVA_REPLACE_DMG=1.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
-DIST="$ROOT/dist"; APP="$DIST/Nuzeva.app"; STAGE="$DIST/stage"; DMG="$DIST/Nuzeva.dmg"
+DIST="$ROOT/dist"; APP="$DIST/Nuzeva.app"; STAGE="$DIST/stage"
 VERSION="$(sed -nE 's/.*static let version = "([^"]+)".*/\1/p' Sources/NuzevaCore/Core.swift | head -1)"; BUILD="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 [ -n "$VERSION" ] || { echo "no version found" >&2; exit 1; }
+DMG="$DIST/Nuzeva-$VERSION.dmg"; JOBS="${NUZEVA_JOBS:-4}"
+[ ! -e "$DMG" ] || [ "${NUZEVA_REPLACE_DMG:-}" = 1 ] || { echo "$DMG exists. Raise the version, or set NUZEVA_REPLACE_DMG=1." >&2; exit 1; }
 
-swift build -c release -j 2 --product NuzevaApp
-swift build -c release -j 2 --product NuzevaMLXWorker
+swift build -c release -j "$JOBS" --product NuzevaApp
+swift build -c release -j "$JOBS" --product NuzevaMLXWorker
 BIN="$(swift build -c release --show-bin-path)"
 rm -rf "$APP" "$STAGE" "$DMG" "$DMG.sha256"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources"
 cp "$BIN/NuzevaApp" "$APP/Contents/MacOS/Nuzeva"
 cp "$BIN/NuzevaMLXWorker" "$APP/Contents/MacOS/NuzevaMLXWorker"
 strip -Sx "$APP/Contents/MacOS/Nuzeva" "$APP/Contents/MacOS/NuzevaMLXWorker"
+
+# Debug symbols. The UUID in the symbols, the unstripped program and the stripped one in the app must be the same.
+uuid() { dwarfdump --uuid "$1" | awk '{print $2}' | sort | tr '\n' ' '; }
+WANTED="$(uuid "$APP/Contents/MacOS/Nuzeva")"; [ -n "$WANTED" ] || { echo "The app has no UUID" >&2; exit 1; }
+KEEP="${NUZEVA_DSYM_DIR:-$HOME/nuzeva-dsyms}/$VERSION-$BUILD"; NEW="$KEEP.making"
+case "$KEEP" in "$APP"/*) echo "The symbols must stay outside the app" >&2; exit 1;; esac
+rm -rf "$NEW"; mkdir -p "$NEW"
+if [ -d "$BIN/NuzevaApp.dSYM" ] && [ "$(uuid "$BIN/NuzevaApp.dSYM")" = "$WANTED" ]; then ditto "$BIN/NuzevaApp.dSYM" "$NEW/NuzevaApp.dSYM"
+else dsymutil "$BIN/NuzevaApp" -o "$NEW/NuzevaApp.dSYM"; fi
+cp -p "$BIN/NuzevaApp" "$NEW/NuzevaApp"
+for f in "$NEW/NuzevaApp.dSYM" "$NEW/NuzevaApp"; do [ "$(uuid "$f")" = "$WANTED" ] || { echo "$(basename "$f") does not match the app: $(uuid "$f")against $WANTED" >&2; exit 1; }; done
+dwarfdump --debug-line "$NEW/NuzevaApp.dSYM" | grep "NodeLink.swift" >/dev/null || { echo "The symbols have no source lines" >&2; exit 1; }
+# Symbols of an earlier, different build with the same number are kept under their own UUID.
+if [ -e "$KEEP" ]; then OLD="$(uuid "$KEEP/NuzevaApp.dSYM" 2>/dev/null | tr -d ' ')"; if [ "$OLD" = "${WANTED% }" ]; then rm -rf "$KEEP"; else mv "$KEEP" "$KEEP-${OLD:-unknown}-$(date +%H%M%S)"; fi; fi
+mv "$NEW" "$KEEP"; echo "Symbols: $KEEP ($WANTED)"
 ln -s ../MacOS/Nuzeva "$APP/Contents/Helpers/nuzeva"
 # The bundled yt-dlp (official yt-dlp_macos). The hash must match the release's published SHA2-256SUMS.
 YTDLP="$ROOT/Vendor/yt-dlp"
@@ -85,4 +104,6 @@ mkdir -p "$STAGE"; cp -R "$APP" "$STAGE/"; ln -s /Applications "$STAGE/Applicati
 hdiutil create -volname Nuzeva -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
 codesign --force --sign - "$DMG"; codesign --verify "$DMG"
 rm -rf "$STAGE"
-(cd "$DIST" && shasum -a 256 Nuzeva.dmg | tee Nuzeva.dmg.sha256); ls -l "$DMG"; du -sh "$APP"
+(cd "$DIST" && shasum -a 256 "Nuzeva-$VERSION.dmg" | tee "Nuzeva-$VERSION.dmg.sha256"); chmod 755 "$DIST"; chmod 644 "$DMG" "$DMG.sha256"; ls -l "$DMG"; du -sh "$APP"
+# No debug symbols may ship inside the app.
+[ -z "$(find "$APP" -name '*.dSYM')" ] || { echo "Symbols ended up in the app" >&2; exit 1; }

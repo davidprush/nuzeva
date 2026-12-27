@@ -2,7 +2,24 @@
 
 All notable changes to Nuzeva are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-Nuzeva 1.1.0 is build 28. Earlier releases were 1.0.0 prereleases, told apart by build number.
+Nuzeva 1.1.1 is build 29. Nuzeva 1.1.0 is build 28. Earlier releases were 1.0.0 prereleases, told apart by build number.
+
+## [1.1.1] - 2026-12-26
+
+Build 29.
+
+### Fixed
+
+- Shared state stays consistent between threads while the data drive comes and goes, and desk writes are refused while the drive is away.
+- Desk edits made during a sync are kept and sent on the next round.
+- What is saved while the data folder is being moved is kept.
+- An older scan no longer undoes a newer change, and scans do not overlap.
+- Callers share one connection attempt, and an attempt from before a disconnect is not reused.
+
+### Changed
+
+- The core, store, brain and link modules are checked with the Swift 6 language rules.
+- Each build archives its debug symbols outside the app, and the DMG is named `Nuzeva-VERSION.dmg`.
 
 ## [1.1.0] - 2026-12-26
 

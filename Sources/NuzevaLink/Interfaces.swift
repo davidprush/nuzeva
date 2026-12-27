@@ -9,6 +9,9 @@ public enum LinkKind: String, Codable, Sendable, CaseIterable, Comparable {
     public static func < (a: LinkKind, b: LinkKind) -> Bool { a.rank < b.rank }
 }
 
+/// A C string that fills a buffer up to its first zero.
+private func text(_ b: [CChar]) -> String { String(decoding: b.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self) }
+
 public enum Interfaces {
     /// Names each network port the way System Settings does. "Thunderbolt Bridge" and "Thunderbolt 1" are Thunderbolt.
     public static func kinds() -> [String: LinkKind] {
@@ -42,7 +45,7 @@ public enum Interfaces {
             var buf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             guard getnameinfo(sa, socklen_t(sa.pointee.sa_len), &buf, socklen_t(buf.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
             let n = String(cString: a.pointee.ifa_name)
-            out.append(Address(host: String(cString: buf), kind: names[n] ?? .other, interface: n))
+            out.append(Address(host: text(buf), kind: names[n] ?? .other, interface: n))
         }
         return out.sorted { $0.kind < $1.kind }
     }
@@ -58,7 +61,7 @@ public enum Interfaces {
 public struct MacInfo: Codable, Sendable, Equatable {
     public var name: String, chip: String, cores: Int, memoryGB: Int, system: String
     public static func current(name: String? = nil) -> MacInfo {
-        func sys(_ k: String) -> String { var n = 0; sysctlbyname(k, nil, &n, nil, 0); guard n > 0 else { return "" }; var b = [CChar](repeating: 0, count: n); sysctlbyname(k, &b, &n, nil, 0); return String(cString: b) }
+        func sys(_ k: String) -> String { var n = 0; sysctlbyname(k, nil, &n, nil, 0); guard n > 0 else { return "" }; var b = [CChar](repeating: 0, count: n); sysctlbyname(k, &b, &n, nil, 0); return text(b) }
         let v = ProcessInfo.processInfo.operatingSystemVersion
         return MacInfo(name: name ?? (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? Host.current().localizedName ?? "This Mac", chip: sys("machdep.cpu.brand_string").replacingOccurrences(of: "Apple ", with: ""),
                        cores: ProcessInfo.processInfo.processorCount, memoryGB: Int(ProcessInfo.processInfo.physicalMemory / 1_073_741_824), system: "macOS \(v.majorVersion).\(v.minorVersion)")
