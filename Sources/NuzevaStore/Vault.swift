@@ -35,7 +35,19 @@ public final class Vault: @unchecked Sendable {
     public let device: String
     private let lock = NSRecursiveLock()
     private var stamps: [String: FileStamp] = [:]
+    private var _writable = true
     private let stampFile: URL?
+
+    /// False while a mirror detach freeze is active; blocks every vault write path atomically.
+    public var writable: Bool {
+        get { lock.withLock { _writable } }
+        set { lock.withLock { _writable = newValue } }
+    }
+    private func requireWritable() throws {
+        guard _writable else {
+            throw NuzevaError("Writes are frozen while Nuzeva verifies a mirror detach.")
+        }
+    }
 
     public init(root: URL, support: URL, stampFile: URL? = nil, device: String) {
         self.root = root.resolvingSymlinksInPath().standardizedFileURL
@@ -49,8 +61,8 @@ public final class Vault: @unchecked Sendable {
     public func url(_ rel: String) -> URL { root.appendingPathComponent(rel) }
     public var isPresent: Bool { var d: ObjCBool = false; return FileManager.default.fileExists(atPath: root.path, isDirectory: &d) && d.boolValue }
 
-    /// Lists every file with its content hash. Unchanged files are not read again.
-    public func scan() throws -> [String: FileStamp] {
+    /// Lists every file with its content hash. Unchanged files are not read again unless `fresh` is true.
+    public func scan(fresh: Bool = false) throws -> [String: FileStamp] {
         guard isPresent else { throw NuzevaError("The vault folder is not available.") }
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
         var unread: [String] = []
@@ -64,7 +76,7 @@ public final class Vault: @unchecked Sendable {
             let rel = item.relativePath.precomposedStringWithCanonicalMapping
             guard VaultRules.safe(rel) else { continue }
             let size = Int64(v?.fileSize ?? 0), modified = v?.contentModificationDate ?? .distantPast
-            if let o = old[rel], o.size == size, abs(o.modified.timeIntervalSince(modified)) < 0.0001 { next[rel] = o; continue }
+            if !fresh, let o = old[rel], o.size == size, abs(o.modified.timeIntervalSince(modified)) < 0.0001 { next[rel] = o; continue }
             guard let sha = try? Hash.file(item) else { if let o = old[rel] { next[rel] = o }; continue }
             next[rel] = FileStamp(sha: sha, size: size, modified: modified)
             if VaultRules.isNote(rel), size < 4_000_000, let data = try? Data(contentsOf: item) { history.keep(data, sha: sha, path: rel, origin: old[rel] == nil ? "found" : "outside edit") }
@@ -98,6 +110,7 @@ public final class Vault: @unchecked Sendable {
         guard VaultRules.safe(rel) else { throw NuzevaError("That file name is not allowed: \(rel)") }
         guard isPresent else { throw NuzevaError("The vault folder is not available, so nothing was written.") }
         return try lock.withLock {
+            try requireWritable()
             let sha = Hash.sha256(data)
             let current = exists(rel) ? shaOnDisk(rel) : nil
             if current == sha { return .saved(sha: sha) }
@@ -140,6 +153,7 @@ public final class Vault: @unchecked Sendable {
     public func moveToTrash(_ rel: String) throws -> URL? {
         guard VaultRules.safe(rel) else { throw NuzevaError("That path is not allowed.") }
         return try lock.withLock {
+            try requireWritable()
             guard existsExactly(rel) else { return nil }
             let target = trash.appendingPathComponent(Clock.format(Date(), "yyyy-MM-dd-HHmmss") + "-" + String(ULID.make().suffix(4))).appendingPathComponent(rel)
             try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -154,6 +168,7 @@ public final class Vault: @unchecked Sendable {
     public func rename(_ from: String, to: String) throws {
         guard VaultRules.safe(from), VaultRules.safe(to) else { throw NuzevaError("That file name is not allowed.") }
         try lock.withLock {
+            try requireWritable()
             guard existsExactly(from) else { throw NuzevaError("\(from) is no longer there.") }
             if from.lowercased() != to.lowercased(), exists(to) { throw NuzevaError("A file named \(to) already exists.") }
             try FileManager.default.createDirectory(at: url(to).deletingLastPathComponent(), withIntermediateDirectories: true)

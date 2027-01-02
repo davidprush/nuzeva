@@ -15,7 +15,7 @@ public final class SyncClient: @unchecked Sendable {
     private var era = 0, forced = 0
     /// How many connection attempts were made, for tests.
     private(set) var attempts = 0
-    private var current = SyncStatus(), lastError = "", massWarned = false, wasConnected = false
+    private var current = SyncStatus(), lastError = "", massWarned = false, wasConnected = false, suspended = false
 
     init(_ n: NodeLink) { node = n; file = n.paths.file("sync.json"); state = SafeFile.load(State.self, from: file) ?? State() }
     var status: SyncStatus { lock.withLock { current } }
@@ -28,6 +28,19 @@ public final class SyncClient: @unchecked Sendable {
     func reset(keepBase: Bool) { disconnect(); lock.withLock { let b = keepBase ? state.base : [:]; state = State(); state.base = b; era += 1 }; persist() }
     func seedBase(_ files: [String: String]) { lock.withLock { state.base = files; era += 1 }; persist() }
     func disconnect() { lock.withLock { let c = channel; channel = nil; linking = nil; turn += 1; return c }?.close(); set { $0.connected = false } }
+    func setSyncSuspended(_ on: Bool) {
+        lock.withLock { suspended = on }
+        if on { disconnect() }
+    }
+    var isSyncSuspended: Bool { lock.withLock { suspended } }
+    /// Suspends sync, closes any active channel, and waits for any in-flight sync cycle or transfer to finish.
+    func suspendAndDrain() async {
+        setSyncSuspended(true)
+        await cycles.enter()
+        await gate.enter()
+        gate.leave()
+        cycles.leave()
+    }
     /// Drops this connection only. Another caller may already have made a newer one, which stays.
     private func drop(_ c: Channel) {
         c.close()
@@ -65,8 +78,10 @@ public final class SyncClient: @unchecked Sendable {
     private func flip(_ on: Bool) -> Bool { lock.withLock { let news = wasConnected != on; wasConnected = on; return news } }
     /// One round at a time. A caller that waited behind a full round which began after it asked is already served by it.
     func cycle(forceScan: Bool) async {
+        if lock.withLock({ suspended }) { return }
         let asked = lock.withLock { forced }
         await cycles.enter(); defer { cycles.leave() }
+        if lock.withLock({ suspended }) { return }
         guard lock.withLock({ if forced > asked { return false }; if forceScan { forced += 1 }; return true }) else { return }
         await round(forceScan)
     }
@@ -75,7 +90,7 @@ public final class SyncClient: @unchecked Sendable {
             let h = try await hello()
             if flip(true) { node.log("Connected to \(node.fleet.fleet.primary?.info.name ?? "the Primary") over \(status.link?.rawValue ?? "the network")") }
             let desk = node.store.desk.rev, stale = lock.withLock { h.rev != state.rev || h.deskRev != state.deskPulled || state.deskPushed != desk }
-            if h.ready, stale || forceScan { try await sync(full: false) }
+            if h.ready, stale || forceScan { try await sync(full: false); _ = try? await hello() }
             set { $0.error = h.ready ? nil : (h.why.isEmpty ? "The Primary's data drive is away." : h.why) }
             if h.order == "becomePrimary" { do { try await node.becomePrimary() } catch { node.log("The Primary was not moved: \(error.localizedDescription)") } }
         } catch {
@@ -88,8 +103,26 @@ public final class SyncClient: @unchecked Sendable {
 
     private func hello() async throws -> (rev: Int, deskRev: Int, ready: Bool, why: String, order: String) {
         let waiting = status.waiting
-        let r = try await ask(LinkMessage("hello", .object(["notes": .number(Double(lock.withLock { state.base.keys.filter(VaultRules.isNote).count })), "waiting": .number(Double(waiting)), "info": try JSON.from(node.info),
-            "addresses": .array(Interfaces.reachableNames().map { .string($0) }), "port": .number(Double(node.port)), "headless": .bool(node.headless)])), timeout: 10).args
+        let inv = try? node.store.inventory(includeFiles: false)
+        let noteCount = inv?.noteCount ?? lock.withLock { state.base.keys.filter(VaultRules.isNote).count }
+        let addrs = node.isLoopbackOnly ? ["127.0.0.1"] : Interfaces.reachableNames()
+        var args: [String: JSON] = [
+            "notes": .number(Double(noteCount)),
+            "waiting": .number(Double(waiting)),
+            "info": try JSON.from(node.info),
+            "addresses": .array(addrs.map { .string($0) }),
+            "port": .number(Double(node.port)),
+            "headless": .bool(node.headless),
+            "holdsVault": .bool(true)
+        ]
+        if let inv {
+            args["fileCount"] = .number(Double(inv.fileCount))
+            args["vaultBytes"] = .number(Double(inv.vaultBytes))
+            args["deskBytes"] = .number(Double(inv.deskBytes))
+            args["vaultDigest"] = .string(inv.filesDigest)
+            args["deskDigest"] = .string(inv.deskDigest)
+        }
+        let r = try await ask(LinkMessage("hello", .object(args)), timeout: 10).args
         guard let f = try r["fleet"]?.decode(Fleet.self) else { throw NuzevaError("The Primary sent an unreadable list of Macs.") }
         guard f.devices.contains(where: { $0.id == node.me.id }) else { node.log("The Primary unlinked this Mac. It keeps its own copy."); node.standAlone(); throw NuzevaError("This Mac was unlinked.") }
         if f.primaryID != node.fleet.fleet.primaryID, f.epoch >= node.fleet.fleet.epoch {

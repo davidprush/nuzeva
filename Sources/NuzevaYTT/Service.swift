@@ -104,7 +104,14 @@ public actor YTTService {
     private func keep() async {
         q.limits = await gate.limits; q.prune()
         // Linked Macs that never run the queue get no file.
-        if store.isReady, loaded == store.dataURL.appendingPathComponent(YTTQueueFile.name), !q.jobs.isEmpty || !q.sources.isEmpty || FileManager.default.fileExists(atPath: loaded.path) { try? SafeFile.save(q, to: loaded) }
+        let snapshot = q
+        let expected = loaded
+        store.performIfWritable { dataURL in
+            let target = dataURL.appendingPathComponent(YTTQueueFile.name)
+            guard expected == target,
+                  !snapshot.jobs.isEmpty || !snapshot.sources.isEmpty || FileManager.default.fileExists(atPath: target.path) else { return }
+            try? SafeFile.saveDurable(snapshot, to: target)
+        }
         if let tell { tell(await status()) }
     }
     public func onChange(_ f: (@Sendable (YTTStatus) -> Void)?) async { tell = f; if let f { f(await status()) } }

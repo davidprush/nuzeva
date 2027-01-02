@@ -16,6 +16,10 @@ final class LinkTests: XCTestCase {
     func testWrongCodeThenRight() async throws {
         let p = try await node("P"), c = try await node("C"), code = p.link.pairing.renew(ttl: 120).digits, wrong = String(format: "%06d", (Int(code)! + 1) % 1_000_000)
         do { try await c.link.join(nil, address: "127.0.0.1", port: p.link.port, code: wrong); XCTFail("a wrong code must fail") } catch {}
+        let codeDeadline = Date().addingTimeInterval(3)
+        while p.link.pairing.current()?.digits == code && Date() < codeDeadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
         XCTAssertNotEqual(p.link.pairing.current()?.digits, code, "a wrong try uses the code up"); XCTAssertEqual(p.link.fleet.fleet.devices.count, 1); XCTAssertTrue(c.link.isPrimary)
         try await pair(c, p); XCTAssertEqual(p.link.fleet.fleet.devices.count, 2); XCTAssertFalse(c.link.isPrimary)
         let used = p.link.pairing.current()?.digits, x = try await node("X"); if let used { do { try await x.link.join(nil, address: "127.0.0.1", port: p.link.port, code: used); if used == code { XCTFail() } } catch {} }

@@ -16,7 +16,13 @@ public final class PairingDesk: @unchecked Sendable {
     public func current() -> Code? { lock.withLock { SafeFile.load(Code.self, from: file) }.flatMap { $0.isValid ? $0 : nil } }
     @discardableResult public func renew(ttl: TimeInterval?) -> Code {
         var g = SystemRandomNumberGenerator()
-        let c = Code(digits: String(format: "%06d", Int.random(in: 0..<1_000_000, using: &g)), made: Date(), expires: ttl.map { Date().addingTimeInterval($0) })
+        let previous = lock.withLock { SafeFile.load(Code.self, from: file)?.digits }
+        var digits = String(format: "%06d", Int.random(in: 0..<1_000_000, using: &g))
+        // A replacement code must differ from the one it replaces, so a wrong try always changes the displayed code.
+        while previous == digits {
+            digits = String(format: "%06d", Int.random(in: 0..<1_000_000, using: &g))
+        }
+        let c = Code(digits: digits, made: Date(), expires: ttl.map { Date().addingTimeInterval($0) })
         lock.withLock { try? SafeFile.save(c, to: file, permissions: 0o600) }
         return c
     }

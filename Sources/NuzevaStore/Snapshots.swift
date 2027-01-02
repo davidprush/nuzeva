@@ -18,6 +18,9 @@ public struct Snapshots: Sendable {
 
     @discardableResult
     public func take(vault: Vault, desk: URL?, reason: String, keep: Int = 14) throws -> Snapshot {
+        guard vault.writable else {
+            throw NuzevaError("Writes are frozen while Nuzeva verifies a mirror detach.")
+        }
         let fm = FileManager.default
         let all = try vault.scan()
         let sameDrive = (try? PlaceRef(url: vault.root).volumeUUID) == (try? PlaceRef(url: root.deletingLastPathComponent()).volumeUUID)

@@ -126,7 +126,7 @@ public enum Adopter {
     public static func importDesk(_ file: URL, into store: DataStore) throws -> Int {
         try store.requireWritable()
         let imp = try NuzeHubImport(data: try Data(contentsOf: file)); try imp.write(to: store)
-        try SafeFile.write(try Coding.encoder.encode(imp.withoutSecrets), to: store.dataURL.appendingPathComponent("imports/\(Clock.format(Date(), "yyyyMMdd-HHmmss"))-\(file.lastPathComponent)"), permissions: 0o600)
+        try SafeFile.writeDurable(try Coding.encoder.encode(imp.withoutSecrets), to: store.dataURL.appendingPathComponent("imports/\(Clock.format(Date(), "yyyyMMdd-HHmmss"))-\(file.lastPathComponent)"), permissions: 0o600)
         return imp.total
     }
 

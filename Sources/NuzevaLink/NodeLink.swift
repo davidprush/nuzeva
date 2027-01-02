@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import Security
 import NuzevaCore
 import NuzevaStore
 
@@ -23,7 +24,218 @@ public final class NodeLink: @unchecked Sendable {
     let lock = NSRecursiveLock()
     private var listener: NWListener?, browser: NWBrowser?, tasks: [Task<Void, Never>] = [], usedPort: UInt16
     /// start and stop count here, so work begun before a stop cannot put anything back after it.
-    private var running = false, run = 0
+    private var running = false, run = 0, loopback = false
+    var isLoopbackOnly: Bool { lock.withLock { loopback } }
+    public var advertisesBonjour: Bool { lock.withLock { listener?.service != nil } }
+    /// Maximum total duration for a remote-requested detach freeze lease (30 minutes), preventing a crashed
+    /// coordinator from wedging a peer indefinitely while still supporting arbitrarily large vaults via renewal.
+    public static let maxRemoteDetachFreezeSeconds: TimeInterval = 30 * 60
+    public var isRunning: Bool { lock.withLock { running } }
+
+    /// Dedicated detach freeze state, isolated from legacy Primary-move `freeze`/`unfreeze` so a remote
+    /// `unfreeze` request can never clear an active detach freeze and a local detach never expires after 120s.
+    private var detachFreezeActive = false
+    private var detachFreezeOwner: String? = nil
+    private var detachFreezeToken: String? = nil
+    private var detachFreezeStartedAt = Date.distantPast
+    private var detachFreezeDeadline = Date.distantPast
+    private var detachFreezeWatchdog: Task<Void, Never>? = nil
+
+    /// Lifetime of a pending self-detach rollback record on the Primary/successor (configurable for tests).
+    var recentDetachTTL: TimeInterval = 30 * 60
+    #if DEBUG
+    /// Debug/test-only seam: drops the reply once after a live self-detach leave/handover succeeds on the peer.
+    var simulateNotifyReplyLostOnce: Bool = false
+    #endif
+
+    /// Generates a 256-bit CSPRNG hex token on the Primary/successor for a pending detach rollback window.
+    static func generateRollbackToken() throws -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        guard status == errSecSuccess else {
+            throw NuzevaError("Could not generate a secure rollback token.")
+        }
+        return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Constant-time string comparison for rollback tokens.
+    static func constantTimeEqual(_ lhs: String, _ rhs: String) -> Bool {
+        let a = Array(lhs.utf8), b = Array(rhs.utf8)
+        guard a.count == b.count, !a.isEmpty else { return false }
+        var diff: UInt8 = 0
+        for i in 0..<a.count { diff |= a[i] ^ b[i] }
+        return diff == 0
+    }
+
+    /// Pending self-detaches remembered durably (keyed by pinned TLS fingerprint + rollbackToken)
+    /// ONLY while the detaching Mac's journal is uncommitted. Cleared on commit, rejoin, or expiry.
+    struct RecentDetachRecord: Codable, Sendable {
+        var device: Device
+        var wasPrimary: Bool
+        var rollbackToken: String
+        var at: Date
+        var expiresAt: Date
+    }
+    private static let recentDetachesFilename = "recent-detaches.json"
+    private var recentDetaches: [String: RecentDetachRecord] = [:]
+    private var inFlightRemoteDetaches: Set<String> = []
+
+    private func persistRecentDetachesLocked(_ map: [String: RecentDetachRecord]) {
+        let url = paths.file(Self.recentDetachesFilename)
+        if map.isEmpty {
+            try? FileManager.default.removeItem(at: url)
+        } else {
+            try? SafeFile.saveDurable(map, to: url)
+        }
+    }
+    func recordRecentDetach(_ d: Device, wasPrimary: Bool, rollbackToken: String) {
+        guard !rollbackToken.isEmpty else { return }
+        let now = Date()
+        let expires = now.addingTimeInterval(max(0, recentDetachTTL))
+        lock.withLock {
+            recentDetaches = recentDetaches.filter { $0.value.expiresAt > now }
+            recentDetaches[d.fingerprint] = RecentDetachRecord(device: d, wasPrimary: wasPrimary, rollbackToken: rollbackToken, at: now, expiresAt: expires)
+            persistRecentDetachesLocked(recentDetaches)
+        }
+    }
+    func recentDetachedDevice(fingerprint: String) -> RecentDetachRecord? {
+        let now = Date()
+        return lock.withLock {
+            guard let rec = recentDetaches[fingerprint] else { return nil }
+            if rec.expiresAt <= now {
+                recentDetaches.removeValue(forKey: fingerprint)
+                persistRecentDetachesLocked(recentDetaches)
+                return nil
+            }
+            return rec
+        }
+    }
+    func clearRecentDetach(fingerprint: String) {
+        lock.withLock {
+            if recentDetaches.removeValue(forKey: fingerprint) != nil {
+                persistRecentDetachesLocked(recentDetaches)
+            }
+        }
+    }
+    func beginRemoteDetach(_ targetID: String) {
+        lock.withLock { _ = inFlightRemoteDetaches.insert(targetID) }
+    }
+    func endRemoteDetach(_ targetID: String) {
+        lock.withLock { _ = inFlightRemoteDetaches.remove(targetID) }
+    }
+    func isRemoteDetachInFlight(_ targetID: String) -> Bool {
+        lock.withLock { targetID.isEmpty ? !inFlightRemoteDetaches.isEmpty : inFlightRemoteDetaches.contains(targetID) }
+    }
+
+    public var isDetachFreezeActive: Bool {
+        lock.withLock { detachFreezeActive && detachFreezeDeadline > Date() }
+    }
+
+    func acquireLocalDetachFreeze() {
+        lock.withLock {
+            detachFreezeWatchdog?.cancel()
+            detachFreezeWatchdog = nil
+            detachFreezeActive = true
+            detachFreezeOwner = me.id
+            detachFreezeToken = nil
+            detachFreezeStartedAt = Date()
+            detachFreezeDeadline = .distantFuture
+        }
+        store.setDetachFrozen(true)
+        onStatus?()
+    }
+
+    func releaseLocalDetachFreeze() {
+        let released: Bool = lock.withLock {
+            guard detachFreezeActive, detachFreezeOwner == me.id else { return false }
+            detachFreezeWatchdog?.cancel()
+            detachFreezeWatchdog = nil
+            detachFreezeActive = false
+            detachFreezeOwner = nil
+            detachFreezeToken = nil
+            detachFreezeDeadline = .distantPast
+            return true
+        }
+        if released {
+            store.setDetachFrozen(false)
+            onStatus?()
+        }
+    }
+
+    func acquireRemoteDetachFreeze(owner: String, token: String, leaseSeconds: TimeInterval = 90) {
+        let clamped = max(5, min(leaseSeconds, Self.maxRemoteDetachFreezeSeconds))
+        let now = Date()
+        let deadline = now.addingTimeInterval(clamped)
+        lock.withLock {
+            detachFreezeWatchdog?.cancel()
+            detachFreezeActive = true
+            detachFreezeOwner = owner
+            detachFreezeToken = token
+            detachFreezeStartedAt = now
+            detachFreezeDeadline = deadline
+            scheduleRemoteDetachWatchdogLocked(token: token, seconds: clamped)
+        }
+        store.setDetachFrozen(true)
+        onStatus?()
+    }
+
+    func renewRemoteDetachFreeze(owner: String, token: String, leaseSeconds: TimeInterval = 90) throws {
+        let now = Date()
+        try lock.withLock {
+            guard detachFreezeActive, detachFreezeOwner == owner, detachFreezeToken == token else {
+                throw NuzevaError("No matching remote detach freeze is active.")
+            }
+            let hardCap = detachFreezeStartedAt.addingTimeInterval(Self.maxRemoteDetachFreezeSeconds)
+            let next = min(now.addingTimeInterval(max(5, leaseSeconds)), hardCap)
+            guard next > now else {
+                throw NuzevaError("Remote detach freeze reached its maximum duration.")
+            }
+            detachFreezeWatchdog?.cancel()
+            detachFreezeDeadline = next
+            scheduleRemoteDetachWatchdogLocked(token: token, seconds: next.timeIntervalSince(now))
+        }
+    }
+
+    func releaseRemoteDetachFreeze(owner: String, token: String?) {
+        let released: Bool = lock.withLock {
+            guard detachFreezeActive, detachFreezeOwner == owner else { return false }
+            if let token, let activeToken = detachFreezeToken, token != activeToken { return false }
+            detachFreezeWatchdog?.cancel()
+            detachFreezeWatchdog = nil
+            detachFreezeActive = false
+            detachFreezeOwner = nil
+            detachFreezeToken = nil
+            detachFreezeDeadline = .distantPast
+            return true
+        }
+        if released {
+            store.setDetachFrozen(false)
+            client.setSyncSuspended(false)
+            onStatus?()
+        }
+    }
+
+    private func scheduleRemoteDetachWatchdogLocked(token: String, seconds: TimeInterval) {
+        detachFreezeWatchdog = Task.detached { [weak self] in
+            let ns = UInt64(max(0.05, seconds) * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: ns)
+            guard let self else { return }
+            let expired: Bool = self.lock.withLock {
+                guard self.detachFreezeActive, self.detachFreezeToken == token, Date() >= self.detachFreezeDeadline else { return false }
+                self.detachFreezeActive = false
+                self.detachFreezeOwner = nil
+                self.detachFreezeToken = nil
+                self.detachFreezeDeadline = .distantPast
+                self.detachFreezeWatchdog = nil
+                return true
+            }
+            if expired {
+                self.store.setDetachFrozen(false)
+                self.client.setSyncSuspended(false)
+                self.onStatus?()
+            }
+        }
+    }
     private let scans = Turns(), adverts = NSLock()
     public var port: UInt16 { lock.withLock { usedPort } }
     var found: [String: NearbyMac] = [:], seesSelf = false
@@ -66,8 +278,24 @@ public final class NodeLink: @unchecked Sendable {
         fleet = FleetStore(paths, me: Device(id: me.id, info: info, fingerprint: me.fingerprint, addresses: Interfaces.reachableNames(), port: port, headless: headless))
         pairing = PairingDesk(paths); ledger = Ledger(paths)
         eventList = SafeFile.load([LinkEvent].self, from: paths.file("events.json")) ?? []
+        if let loaded = SafeFile.load([String: RecentDetachRecord].self, from: paths.file(Self.recentDetachesFilename)) {
+            let now = Date()
+            let valid = loaded.filter { $0.value.expiresAt > now }
+            recentDetaches = valid
+            if valid.count != loaded.count {
+                if valid.isEmpty {
+                    try? FileManager.default.removeItem(at: paths.file(Self.recentDetachesFilename))
+                } else {
+                    try? SafeFile.saveDurable(valid, to: paths.file(Self.recentDetachesFilename))
+                }
+            }
+        }
         client = SyncClient(self)
         handlers.reaches = { [weak self] in await self?.seesNetwork() ?? true }
+        // Restore local detach freeze across restarts whenever a detach journal is still pending.
+        if DataStore.pendingDetachJournal(paths) != nil {
+            acquireLocalDetachFreeze()
+        }
     }
 
     public var events: [LinkEvent] { lock.withLock { eventList } }
@@ -79,9 +307,15 @@ public final class NodeLink: @unchecked Sendable {
     public var status: SyncStatus { client.status }
     public var nearby: [NearbyMac] { lock.withLock { found.values.sorted { ($0.link, $0.name) < ($1.link, $1.name) } } }
     public var isPrimary: Bool { fleet.isPrimary }
-    public var isFrozen: Bool { lock.withLock { frozenUntil > Date() } }
+    public var isFrozen: Bool { lock.withLock { frozenUntil > Date() || (detachFreezeActive && detachFreezeDeadline > Date()) } }
 
-    public func start(browse: Bool = true) async throws {
+    public func start(browse: Bool = true, loopbackOnly: Bool = false) async throws {
+        lock.withLock { loopback = loopbackOnly }
+        if loopbackOnly {
+            fleet.edit { f in
+                if let i = f.devices.firstIndex(where: { $0.id == me.id }) { f.devices[i].addresses = ["127.0.0.1"] }
+            }
+        }
         let mine: Int? = lock.withLock { if running { return nil }; running = true; run += 1; return run }
         guard let mine else { return }
         do { try await listen(mine) } catch { lock.withLock { if run == mine { running = false } }; throw error }
@@ -140,13 +374,27 @@ public final class NodeLink: @unchecked Sendable {
 
     // MARK: Listening
     private func listen(_ mine: Int) async throws {
-        var at = port
-        for attempt in 0..<20 {
-            let p = NWEndpoint.Port(rawValue: at)!, queue = Channel.newQueue("listener")
-            let params = Channel.parameters(me, queue: queue); params.allowLocalEndpointReuse = true
-            let l = try NWListener(using: params, on: p)
+        // Try the requested port first so a restart can keep the same port when it is free.
+        // Do not set allowLocalEndpointReuse: with reuse, a busy port can still become ready and share
+        // the socket, so connections can reach the wrong Mac. If the requested port is briefly busy
+        // after a restart, retry it, then bind port 0 and let the OS assign a free port.
+        // Port 0 is assigned atomically, so there is no probe-then-bind race.
+        var candidates: [UInt16] = []
+        if port != 0 { candidates.append(contentsOf: [port, port, port, port]) }
+        candidates.append(contentsOf: [0, 0, 0, 0, 0])
+        var lastBusy = port
+        for (attempt, requested) in candidates.enumerated() {
+            let p = NWEndpoint.Port(rawValue: requested)!, queue = Channel.newQueue("listener")
+            let params = Channel.parameters(me, queue: queue); params.allowLocalEndpointReuse = false
+            let l: NWListener
+            if lock.withLock({ loopback }) {
+                params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: p)
+                l = try NWListener(using: params)
+            } else {
+                l = try NWListener(using: params, on: p)
+            }
             l.newConnectionHandler = { [weak self] c in self?.serve(c) }
-            l.service = service()
+            if !lock.withLock({ loopback }) { l.service = service() }
             let ok: Bool = await withCheckedContinuation { c in
                 let once = Once()
                 l.stateUpdateHandler = { s in
@@ -156,14 +404,16 @@ public final class NodeLink: @unchecked Sendable {
                 queue.asyncAfter(deadline: .now() + 5) { once.run { c.resume(returning: false) } }
             }
             if ok {
-                if let real = l.port?.rawValue, real != 0 { at = real }
-                let used = at
+                let used = l.port?.rawValue ?? requested
+                guard used != 0 else { l.cancel(); continue }
                 guard keep(mine, { listener = l; usedPort = used }) else { l.cancel(); throw NuzevaError("Linking was stopped.") }
                 fleet.edit { f in if let i = f.devices.firstIndex(where: { $0.id == me.id }) { f.devices[i].port = used } }
-                if attempt > 0 { log("Port \(Nuzeva.port) was busy, so this Mac uses \(used).") }
+                if attempt > 0 { log("Port \(lastBusy) was busy, so this Mac uses \(used).") }
                 return
             }
-            l.cancel(); at += 1
+            l.cancel()
+            if requested != 0 { lastBusy = requested }
+            try? await Task.sleep(nanoseconds: 20_000_000)
         }
         throw NuzevaError("No free port was found for linking.")
     }
@@ -172,7 +422,7 @@ public final class NodeLink: @unchecked Sendable {
         var t = NWTXTRecord(); t["id"] = me.id; t["name"] = info.name; t["role"] = f.primaryID == me.id ? "primary" : "client"; t["epoch"] = String(f.epoch); t["v"] = "1"
         return NWListener.Service(name: "\(info.name.prefix(40)) \(me.id.suffix(4))", type: Nuzeva.bonjourType, txtRecord: t)
     }
-    func refreshAdvert() { adverts.withLock { let s = service(); lock.withLock { listener }?.service = s } }
+    func refreshAdvert() { if lock.withLock({ loopback }) { return }; adverts.withLock { let s = service(); lock.withLock { listener }?.service = s } }
     private func startBrowser(_ mine: Int) {
         let b = NWBrowser(for: .bonjourWithTXTRecord(type: Nuzeva.bonjourType, domain: nil), using: NWParameters())
         b.browseResultsChangedHandler = { [weak self] results, _ in

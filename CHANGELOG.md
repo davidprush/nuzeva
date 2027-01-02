@@ -2,7 +2,28 @@
 
 All notable changes to Nuzeva are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-Nuzeva 1.1.1 is build 29. Nuzeva 1.1.0 is build 28. Earlier releases were 1.0.0 prereleases, told apart by build number.
+Nuzeva 1.2.0 is build 37. Nuzeva 1.1.1 is build 29. Nuzeva 1.1.0 is build 28. Earlier releases were 1.0.0 prereleases, told apart by build number.
+
+## [1.2.0] - 2027-01-02
+
+Build 37.
+
+### Added
+
+- Settings > Vault & Mirrors shows every Mac holding the vault and SecondBrain data, with note counts, data sizes and preferred addresses.
+- Other Macs can be added as mirrors of the Primary with a one-time six-digit code. Clients keep a full copy and link over TLS 1.3 with pinned certificates.
+- Detaching a Mac verifies that every remaining Mac holds a complete copy. The leaving Mac keeps its local data in a dated holding folder, and an interrupted detach can resume or roll back.
+- A Mac detached by the Primary can rejoin without a code for 30 minutes.
+
+### Security
+
+- Only the Primary can detach other Macs. Code-free rejoin requires a single-use, server-generated token bound to the detached Mac. A client that leaves on its own needs a new pairing code to rejoin.
+- Pairing codes in Settings stay masked until Reveal is pressed and confirmed. They hide after 30 seconds or when the window loses focus, and copied codes are cleared from the pasteboard after 60 seconds.
+
+### Fixed
+
+- The linking service keeps its requested port when available and chooses a free port when that port is busy.
+- A wrong pairing attempt always replaces the code with a different one.
 
 ## [1.1.1] - 2026-12-26
 

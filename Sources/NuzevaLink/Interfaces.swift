@@ -49,8 +49,41 @@ public enum Interfaces {
         }
         return out.sorted { $0.kind < $1.kind }
     }
+    public static func localHostLabel() -> String {
+        let raw = (SCDynamicStoreCopyLocalHostName(nil) as String?) ?? ProcessInfo.processInfo.hostName
+        let stripped = raw.hasSuffix(".local") ? String(raw.dropLast(6)) : raw
+        return stripped.lowercased()
+    }
     public static func hostName() -> String { let n = SCDynamicStoreCopyLocalHostName(nil) as String? ?? ProcessInfo.processInfo.hostName; return n.hasSuffix(".local") ? n : n + ".local" }
-    public static func reachableNames() -> [String] { [hostName()] + addresses().map(\.host) }
+    /// Discovers a Tailscale MagicDNS suffix (*.ts.net) at runtime from macOS DNS search domains without hard-coding any tailnet.
+    public static func tailscaleDomain() -> String? {
+        guard let store = SCDynamicStoreCreate(nil, "Nuzeva" as CFString, nil, nil),
+              let dict = SCDynamicStoreCopyValue(store, "State:/Network/Global/DNS" as CFString) as? [String: Any],
+              let domains = dict["SearchDomains"] as? [String] else { return nil }
+        return domains.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ". ")).lowercased() }
+            .first { $0.hasSuffix(".ts.net") }
+    }
+    /// Runtime Tailscale MagicDNS name for this Mac (e.g. "<host>.<tailnet>.ts.net"), or nil if Tailscale MagicDNS is inactive.
+    public static func tailscaleHostName() -> String? {
+        guard let domain = tailscaleDomain() else { return nil }
+        let label = localHostLabel()
+        guard !label.isEmpty else { return nil }
+        return "\(label).\(domain)"
+    }
+    /// Prefers Tailscale MagicDNS (*.ts.net), then Bonjour (.local), then LAN IP fallback.
+    public static func preferredHost(from addresses: [String]) -> String? {
+        if let ts = addresses.first(where: { $0.lowercased().hasSuffix(".ts.net") }) { return ts }
+        if let local = addresses.first(where: { $0.lowercased().hasSuffix(".local") }) { return local }
+        return addresses.first
+    }
+    public static func reachableNames() -> [String] {
+        var names: [String] = []
+        if let ts = tailscaleHostName() { names.append(ts) }
+        names.append(hostName())
+        names.append(contentsOf: addresses().map(\.host))
+        var seen: Set<String> = []
+        return names.filter { seen.insert($0).inserted }
+    }
     public static func kind(of path: NWPath?, names: [String: LinkKind] = kinds()) -> LinkKind {
         guard let i = path?.availableInterfaces.first else { return .other }
         if i.type == .loopback { return .local }

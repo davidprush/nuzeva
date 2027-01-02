@@ -96,9 +96,21 @@ public final class DeskStore: @unchecked Sendable {
         touched.forEach { onChange?($0) }
         return taken
     }
-    /// Same items and contents on both sides, whatever the local revision numbers are.
+    /// Same items and metadata on both sides, whatever the local revision numbers are.
     public func digest() -> String {
         let lines = lock.withLock { records.values.flatMap(\.values) }.map { "\($0.kind)|\($0.id)|\(Int64(($0.updated.timeIntervalSince1970 * 1000).rounded()))|\($0.device)|\($0.deleted)" }.sorted()
+        return Hash.sha256(Data(lines.joined(separator: "\n").utf8))
+    }
+    /// Full content hash over every SecondBrain desk record's actual body (sorted keys), kind, id, and deletion state.
+    public func contentDigest() -> String {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.sortedKeys]
+        let all = lock.withLock { records.values.flatMap(\.values) }
+        let lines = all.map { r -> String in
+            let bodyData = (try? enc.encode(r.body)) ?? Data()
+            let bodyHash = Hash.sha256(bodyData)
+            return "\(r.kind)|\(r.id)|\(r.deleted)|\(bodyHash)"
+        }.sorted()
         return Hash.sha256(Data(lines.joined(separator: "\n").utf8))
     }
     /// Brings back every record as it was in a saved copy, as a new change so other Macs follow. Newer items are left in place.

@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 
 public enum Nuzeva {
-    public static let version = "1.1.1"
+    public static let version = "1.2.0"
     public static let build = "1"
     public static let bundleID = "com.nuzeva.app"
     public static let port: UInt16 = 48021
@@ -159,6 +159,62 @@ public enum SafeFile {
         } catch { try? FileManager.default.removeItem(at: tmp); throw error }
     }
     public static func save<T: Encodable>(_ value: T, to url: URL, permissions: Int? = nil) throws { try write(try Coding.encoder.encode(value), to: url, permissions: permissions) }
+
+    /// Crash-safe atomic write: writes to a temp file in the same directory, calls fsync on the file,
+    /// atomically renames it into place, and calls fsync on the parent directory.
+    public static func writeDurable(_ data: Data, to url: URL, permissions: Int? = nil) throws {
+        let dir = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let tmp = dir.appendingPathComponent(".nz-(UUID().uuidString).tmp")
+        do {
+            let mode: mode_t = permissions.map { mode_t($0) } ?? 0o600
+            let fd = open(tmp.path, O_WRONLY | O_CREAT | O_TRUNC, mode)
+            guard fd >= 0 else {
+                throw NuzevaError("Could not create temporary file for (url.lastPathComponent): (String(cString: strerror(errno)))")
+            }
+            var closed = false
+            defer { if !closed { close(fd) } }
+            try data.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress else { return }
+                var written = 0
+                while written < raw.count {
+                    let n = Darwin.write(fd, base.advanced(by: written), raw.count - written)
+                    if n < 0 {
+                        if errno == EINTR { continue }
+                        throw NuzevaError("Could not write (url.lastPathComponent): (String(cString: strerror(errno)))")
+                    }
+                    written += n
+                }
+            }
+            if let permissions {
+                _ = fchmod(fd, mode_t(permissions))
+            }
+            if fsync(fd) != 0 {
+                throw NuzevaError("Could not flush (url.lastPathComponent) to disk: (String(cString: strerror(errno)))")
+            }
+            close(fd)
+            closed = true
+            if rename(tmp.path, url.path) != 0 {
+                throw NuzevaError("Could not save (url.lastPathComponent): (String(cString: strerror(errno)))")
+            }
+            syncDirectory(dir)
+        } catch {
+            try? FileManager.default.removeItem(at: tmp)
+            throw error
+        }
+    }
+
+    public static func saveDurable<T: Encodable>(_ value: T, to url: URL, permissions: Int? = nil) throws {
+        try writeDurable(try Coding.encoder.encode(value), to: url, permissions: permissions)
+    }
+
+    /// Flushes a directory's entries to disk after a rename or unlink.
+    public static func syncDirectory(_ dir: URL) {
+        let fd = open(dir.path, O_RDONLY)
+        guard fd >= 0 else { return }
+        _ = fsync(fd)
+        close(fd)
+    }
     /// A file that exists but cannot be read is kept beside the new one, never silently replaced.
     public static func load<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
         guard let data = try? Data(contentsOf: url) else { return nil }

@@ -7,15 +7,15 @@
 ![Swift](https://img.shields.io/badge/Swift-6%20%7C%20SwiftUI-F05138)
 ![License](https://img.shields.io/github/license/davidprush/nuzeva)
 
-![Nuzeva HUD in the Dark look: situation summary, alerts, globe and brain graph previews, intel feed, hazards, markets and the day dock](docs/screenshots/hud-dark.png)
+![Nuzeva HUD in the Dark look: situation summary, alerts, globe and brain graph previews, intel feed, hazards, markets and the day dock](docs/screenshots/v120-main-window-dark.png)
 
-Current version: 1.1.1, build 29.
+Current version: 1.2.0, build 37.
 
 ## At a Glance
 
 | Field | Value |
 | --- | --- |
-| Current Release | `v1.1.1` (build `29`) |
+| Current Release | `v1.2.0` (build `37`) |
 | Platform | macOS 15+ (Apple Silicon / `arm64` only) |
 | Stack | Swift 6.2, SwiftUI, Metal, MLX in a separate worker process, bundled yt-dlp helper (userland, no sudo) |
 | CLI Helper | `nuzeva` (`Nuzeva.app/Contents/Helpers/nuzeva`: headless Primary, pairing, status, adopt, join, push) |
@@ -35,6 +35,8 @@ Nuzeva is the native successor to NuzeHub (a web app) and the SecondBrain Markdo
 
 ## Features
 
+- **Vault & Mirrors (new in 1.2.0):** [Settings > Vault & Mirrors](#vault--mirrors) shows every Mac that holds the vault and SecondBrain data, adds mirrors with pairing codes that stay masked in Settings, and detaches Macs safely.
+
 - **HUD:** a situation summary with stories, notes and tasks counts, alerts, the intel feed, hazards, a pulse of your notes, live previews of the globe and the brain graph, markets and the day dock. Panels can be moved, hidden and resized.
 - **Globe and Map:** a Metal 3D globe and a 2D whole-world map with news, earthquakes, volcanoes, storms, country borders, day and night, and places named in your notes. The base map is bundled.
 - **News:** ranked stories from your feeds, a reader, a morning brief and saved items. The brief can be saved to the vault, and your feedback on it (aspect chips, a note, thumbs up or down) is learned as preferences that gently adjust later ranking.
@@ -48,15 +50,17 @@ Nuzeva is the native successor to NuzeHub (a web app) and the SecondBrain Markdo
 
 ## Screenshots
 
-The screenshots use made-up demo data.
+The screenshots are Retina renders of Nuzeva 1.2.0 with made-up demo data. The offscreen renders show a solid background in place of the app's blurred transparency.
 
-| HUD (Light) | Globe (HUDdy Slate) |
+| HUD (Light) | Vault & Mirrors on a client (Light) |
 | --- | --- |
-| ![HUD, Light](docs/screenshots/hud-light.png) | ![Globe: 3D earth with hazards, layers and event list](docs/screenshots/globe-slate.png) |
-| **Brain graph (Dark)** | **Brain Connections (Light)** |
-| ![Graph: 3D brain graph with brighter colors, Dark](docs/screenshots/graph-insights-dark.png) | ![Brain: Connections panel with checked findings, Light](docs/screenshots/brain-connections-light.png) |
-| **Data & Backup (Dark)** | **Export (Light)** |
-| ![Settings, Data & Backup, Dark](docs/screenshots/v110-data-backup-dark.png) | ![Export Nuzeva Data, Light](docs/screenshots/v110-export-sheet-light.png) |
+| ![HUD, Light](docs/screenshots/v120-main-window-light.png) | ![Vault & Mirrors on a client, Light: detaching other Macs is disabled](docs/screenshots/v120-vault-mirrors-client-light.png) |
+| **Settings (Dark)** | **Vault & Mirrors on a client (Dark)** |
+| ![Settings, Dark](docs/screenshots/v120-settings-dark.png) | ![Vault & Mirrors on a client, Dark: detaching other Macs is disabled](docs/screenshots/v120-vault-mirrors-client-dark.png) |
+
+<p align="center">
+  <a href="docs/screenshots/v120-settings-light.png"><img src="docs/screenshots/v120-settings-light.png" alt="Nuzeva 1.2.0 Settings, Light" width="100%"></a>
+</p>
 
 ## Requirements & Installation
 
@@ -67,10 +71,10 @@ The screenshots use made-up demo data.
 
 ### Download the DMG (Recommended)
 
-1. Download `Nuzeva-1.1.1.dmg` and `SHA256SUMS.txt` from the [latest release](https://github.com/davidprush/nuzeva/releases/latest), and check the download:
+1. Download `Nuzeva-1.2.0.dmg` and `Nuzeva-1.2.0.dmg.sha256` from the [latest release](https://github.com/davidprush/nuzeva/releases/latest), and check the download:
 
    ```sh
-   shasum -a 256 -c SHA256SUMS.txt
+   shasum -a 256 -c Nuzeva-1.2.0.dmg.sha256
    ```
 
 2. Open the DMG and drag `Nuzeva.app` to `Applications`. For an install without administrator rights, use your own `~/Applications` folder instead.
@@ -93,7 +97,7 @@ The command-line tool is the same program as the app:
 
 `scripts/build_dmg.sh` builds `NuzevaApp` and `NuzevaMLXWorker` in release mode with `-j 2`. It checks the SHA-256 of the bundled yt-dlp against the published checksum, copies yt-dlp and its license notices and corresponding source into the app, adds the MLX Metal library, the world data and the icon, writes `Info.plist`, signs everything ad hoc and creates the DMG. The build number is the number of commits. Use `-j 2` on machines with limited memory.
 
-The DMG is large (about 268 MB for 1.1.1) because it carries the yt-dlp executable and the source archives of its components.
+The DMG is large (about 268 MB for 1.2.0) because it carries the yt-dlp executable and the source archives of its components.
 
 ## Quick Start & Usage
 
@@ -120,7 +124,7 @@ Adoption starts with a read-only check (`nuzeva adopt --check` on the command li
 Expected output:
 
 ```text
-Nuzeva 1.1.1 (29)
+Nuzeva 1.2.0 (37)
 ```
 
 ### Roles: Primary and clients
@@ -130,6 +134,19 @@ Nuzeva 1.1.1 (29)
 - Macs link with a 6-digit code. The code works once, and a wrong try replaces it. `nuzeva pair` shows the current code, the port, the Mac's names and its certificate fingerprint. `nuzeva pair --new` makes a new code.
 - The default port is 48021, and the Bonjour service is `_nuzeva._tcp`.
 - Any linked Mac can become the Primary. On the Systems tab, the Primary can hand over to a chosen Mac, or a client can use "Make this Mac the Primary". Every file is checked before the switch.
+
+### Vault & Mirrors
+
+Settings > Vault & Mirrors lists every Mac that holds the vault and SecondBrain data, with live note counts, total data sizes and preferred addresses (Tailscale MagicDNS when available, with a local network fallback).
+
+**Multi-Mac Primary/client linking.** The Primary holds the authoritative copy, and each client keeps a full copy. Generate a one-time six-digit code on the Primary and use it to add another Mac as a mirror. Links use TLS 1.3, and each Mac pins the other's certificate. In Settings, pairing codes stay masked until you press **Reveal** and confirm. They hide again after 30 seconds or when the window loses focus. **Copy** puts the code on the pasteboard as a concealed item and clears it after 60 seconds.
+
+**Secure detach.**
+
+- Only the Primary detaches other Macs. The Primary refuses requests from a client to detach another Mac, and client Settings disable that action.
+- Nothing is removed until every remaining Mac has been verified to hold a complete copy, checking SHA-256 hashes, byte sizes, note counts and SecondBrain records. The last remaining holder can never be detached.
+- A Mac leaving the group freezes writes, finishes syncing in progress and checks the data again before finalizing. Its local folders move into a dated holding folder (`DetachedCopies/`), with a journal that allows the operation to resume or roll back. Adopted external vaults and separate offline Wikipedia libraries stay in place unless you choose otherwise.
+- A Mac that the Primary detaches can rejoin without a pairing code within 30 minutes. The rejoin uses a single-use token generated by the Primary and bound to that Mac's pinned certificate. A client that leaves on its own needs a fresh six-digit code to rejoin, as does any Mac after the 30-minute window.
 
 ### Headless Primary and the command line
 
@@ -188,7 +205,7 @@ Each module is its own Swift target. Lower modules do not depend on the window.
 | NuzevaStore | Data folder, vault scan, note versions, desk records, snapshots, moving, drive loss | NuzevaCore |
 | NuzevaBrain | Notes, Markdown, links, index, word and vector search | NuzevaCore, NuzevaStore |
 | NuzevaAdopt | Opening existing SecondBrain and NuzeHub data, NuzeHub import | NuzevaCore, NuzevaStore, NuzevaBrain |
-| NuzevaLink | Identity, 6-digit pairing, TLS 1.3 channel, Primary service, client sync, moving the Primary | NuzevaCore, NuzevaStore |
+| NuzevaLink | Identity, 6-digit pairing, TLS 1.3 channel, Primary service, client sync, moving the Primary, Vault & Mirrors | NuzevaCore, NuzevaStore |
 | NuzevaFeeds | RSS 2.0, RSS 1.0 and Atom feeds, and NuzeHub's story ranking | NuzevaCore |
 | NuzevaHazards | Earthquakes, volcanoes and storms from public feeds | NuzevaCore |
 | NuzevaMarkets | Quotes and charts from several sources | NuzevaCore |
@@ -266,7 +283,7 @@ Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for
 
 ## Roadmap & Acknowledgments
 
-- **History:** see [CHANGELOG.md](CHANGELOG.md). Nuzeva 1.1.1 is build 29, and 1.1.0 added export and import.
+- **History:** see [CHANGELOG.md](CHANGELOG.md). Nuzeva 1.2.0 is build 37 and added Vault & Mirrors; 1.1.0 added export and import.
 - **Background:** Nuzeva continues **NuzeHub**, the web app whose tabs and features it carries forward, and **SecondBrain**, the Markdown vault with PARA folders that Nuzeva reads and edits directly. The notes follow SecondBrain's front matter (id, tags and privacy tiers). Vault folders that Obsidian uses, such as `.obsidian`, are left alone.
 - **Acknowledgments:** [NOTICE.md](NOTICE.md) lists every bundled or linked dependency and asset with its license: the Swift packages resolved by Swift Package Manager (MLX Swift, MLX Swift LM, Swift Hugging Face, Swift Transformers and their dependencies), with license texts in `LICENSES/`; the bundled yt-dlp executable (GPLv3+), whose notices and full corresponding source are in `Vendor/licenses/` and ship inside the app; and the base map images and country shapes, credited in [`Resources/World/CREDITS.md`](Resources/World/CREDITS.md).
 - Created by David P. Rush.

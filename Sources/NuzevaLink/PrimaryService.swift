@@ -40,6 +40,14 @@ extension NodeLink {
                                 reply = LinkMessage("ok", .object(["fleet": try JSON.from(self.fleet.fleet)]))
                             default: throw NuzevaError("Unknown request.")
                             }
+                        } else if h.op == "mirror.rejoin" || h.op == "mirror.detach.check" || h.op == "mirror.detach.commit" {
+                            if let known {
+                                reply = try await self.answer(m, from: known, over: ch)
+                            } else if let rec = self.recentDetachedDevice(fingerprint: ch.peerFingerprint) {
+                                reply = try await self.answer(m, from: rec.device, over: ch)
+                            } else {
+                                throw NuzevaError("This Mac is not linked. Pair it with the six-digit code first.")
+                            }
                         } else {
                             guard let known else { throw NuzevaError("This Mac is not linked. Pair it with the six-digit code first.") }
                             reply = try await self.answer(m, from: known, over: ch)
@@ -71,13 +79,21 @@ extension NodeLink {
                 guard let i = f.devices.firstIndex(where: { $0.id == d.id }) else { return }
                 f.devices[i].lastSeen = Date(); f.devices[i].link = ch.kind
                 if let n = a["notes"]?.int { f.devices[i].notes = n }; if let w = a["waiting"]?.int { f.devices[i].waiting = w }
+                if let fc = a["fileCount"]?.int { f.devices[i].fileCount = fc }
+                if let vb = a["vaultBytes"]?.int { f.devices[i].vaultBytes = Int64(vb) }
+                if let db = a["deskBytes"]?.int { f.devices[i].deskBytes = Int64(db) }
+                if let vd = a["vaultDigest"]?.string { f.devices[i].vaultDigest = vd }
+                if let dd = a["deskDigest"]?.string { f.devices[i].deskDigest = dd }
+                if let hv = a["holdsVault"]?.bool { f.devices[i].holdsVault = hv }
                 if let i2 = try? a["info"]?.decode(MacInfo.self) { f.devices[i].info = i2 }
                 let hosts = (a["addresses"]?.array ?? []).compactMap(\.string); if !hosts.isEmpty { f.devices[i].addresses = hosts }
                 if let p = a["port"]?.int { f.devices[i].port = UInt16(clamping: p) }
                 if let h = a["headless"]?.bool { f.devices[i].headless = h }
             }
+            refreshOwnInventory()
             let order = lock.withLock { orders.removeValue(forKey: d.id) } ?? ""
-            var r: [String: JSON] = ["fleet": try JSON.from(fleet.fleet), "rev": .number(Double(ledger.rev)), "deskRev": .number(Double(store.desk.rev)), "ready": .bool(at.isReady), "order": .string(order)]
+            let detachTarget = a["detachTargetID"]?.string ?? ""
+            var r: [String: JSON] = ["fleet": try JSON.from(fleet.fleet), "rev": .number(Double(ledger.rev)), "deskRev": .number(Double(store.desk.rev)), "ready": .bool(at.isReady), "order": .string(order), "detachInFlight": .bool(isRemoteDetachInFlight(detachTarget))]
             if case .readOnly(let why) = at.state { r["why"] = .string(why) }
             return LinkMessage("ok", .object(r))
         case "fleet":
@@ -86,7 +102,15 @@ extension NodeLink {
             if f.primaryID == d.id { yield(to: f) }
             return LinkMessage("ok", .object(["fleet": try JSON.from(fleet.fleet)]))
         case "leave":
-            fleet.edit { $0.devices.removeAll { $0.id == d.id } }; log("\(d.info.name) left the fleet"); return LinkMessage("ok")
+            if a["rollbackToken"] != nil {
+                throw NuzevaError("Client-supplied rollback tokens are not accepted.")
+            }
+            // A client that leaves on its own, including leave with detach=true, must not receive
+            // a rejoin token. Only a detach started by another Mac, or a Primary handover confirmed
+            // on the Primary, creates a rollback record.
+            clearRecentDetach(fingerprint: d.fingerprint)
+            fleet.edit { $0.devices.removeAll { $0.id == d.id } }; log("\(d.info.name) left the fleet")
+            return LinkMessage("ok")
         case "manifest":
             try needStore(at); guard isPrimary else { throw NuzevaError("notprimary") }
             scanAsPrimary()
@@ -94,6 +118,148 @@ extension NodeLink {
         case "digest":
             try needStore(at)
             return LinkMessage("ok", .object(["files": .string(Vault.digest(try vault.scan().mapValues(\.sha))), "desk": .string(store.desk.digest())]))
+        case "mirror.verify":
+            try needStore(at)
+            let fresh = a["fresh"]?.bool ?? true
+            let inv = try store.inventory(includeFiles: true, freshHashes: fresh)
+            return LinkMessage("ok", .object([
+                "noteCount": .number(Double(inv.noteCount)),
+                "fileCount": .number(Double(inv.fileCount)),
+                "vaultBytes": .number(Double(inv.vaultBytes)),
+                "deskBytes": .number(Double(inv.deskBytes)),
+                "filesDigest": .string(inv.filesDigest),
+                "deskDigest": .string(inv.deskDigest),
+                "deskContentDigest": .string(inv.deskContentDigest)
+            ]), body: try Coding.encoder.encode(inv))
+        case "mirror.handover":
+            guard d.id == fleet.fleet.primaryID else {
+                throw NuzevaError("Only the current Primary may hand over the Primary role.")
+            }
+            if a["rollbackToken"] != nil {
+                throw NuzevaError("Client-supplied rollback tokens are not accepted.")
+            }
+            guard let f = try a["fleet"]?.decode(Fleet.self), f.primaryID == me.id, f.epoch > fleet.fleet.epoch else {
+                throw NuzevaError("Invalid Primary handover during detach.")
+            }
+            let issued = try Self.generateRollbackToken()
+            recordRecentDetach(d, wasPrimary: true, rollbackToken: issued)
+            client.reset(keepBase: true)
+            fleet.adopt(f)
+            scanAsPrimary()
+            refreshAdvert()
+            log("\(info.name) took over as Primary after \(d.info.name) detached")
+            onStatus?()
+            return LinkMessage("ok", .object(["fleet": try JSON.from(fleet.fleet), "rollbackToken": .string(issued)]))
+        case "mirror.rejoin":
+            guard isPrimary else { throw NuzevaError("Only the current Primary may re-admit a rolled-back Mac.") }
+            let restorePrimary = a["restorePrimary"]?.bool ?? false
+            let token = a["rollbackToken"]?.string ?? ""
+            let rec = recentDetachedDevice(fingerprint: d.fingerprint)
+            let alreadyMember = fleet.device(fingerprint: d.fingerprint) != nil
+            if let rec {
+                guard !token.isEmpty, Self.constantTimeEqual(rec.rollbackToken, token) else {
+                    throw NuzevaError("Rollback token does not match an active detach. Pair this Mac with the six-digit code instead.")
+                }
+                if restorePrimary && !rec.wasPrimary {
+                    throw NuzevaError("This Mac was not Primary before detach and cannot reclaim Primary.")
+                }
+                var updated = fleet.fleet
+                var restored = rec.device
+                restored.lastSeen = Date()
+                restored.link = ch.kind
+                if !updated.devices.contains(where: { $0.id == restored.id || $0.fingerprint == restored.fingerprint }) {
+                    updated.devices.append(restored)
+                    updated.epoch += 1
+                }
+                if restorePrimary && rec.wasPrimary {
+                    updated.primaryID = restored.id
+                    updated.epoch += 1
+                    client.reset(keepBase: true)
+                    fleet.adopt(updated)
+                    refreshAdvert()
+                    clearRecentDetach(fingerprint: restored.fingerprint)
+                    log("\(restored.info.name) rolled back detach and resumed as Primary")
+                    onStatus?()
+                    return LinkMessage("ok", .object(["fleet": try JSON.from(fleet.fleet)]))
+                }
+                fleet.adopt(updated)
+                clearRecentDetach(fingerprint: restored.fingerprint)
+                log("\(restored.info.name) re-admitted to fleet after detach rollback")
+                onStatus?()
+                return LinkMessage("ok", .object(["fleet": try JSON.from(fleet.fleet)]))
+            }
+            if alreadyMember {
+                if restorePrimary {
+                    throw NuzevaError("Primary restoration is only allowed while rolling back an active detach.")
+                }
+                return LinkMessage("ok", .object(["fleet": try JSON.from(fleet.fleet)]))
+            }
+            throw NuzevaError("This Mac is not eligible for rollback re-admission. Pair it with the six-digit code instead.")
+        case "mirror.detach.commit":
+            let token = a["rollbackToken"]?.string ?? ""
+            guard !token.isEmpty else {
+                throw NuzevaError("Missing rollback token for detach commit.")
+            }
+            if let rec = recentDetachedDevice(fingerprint: d.fingerprint) {
+                guard Self.constantTimeEqual(rec.rollbackToken, token) else {
+                    throw NuzevaError("Rollback token mismatch.")
+                }
+                clearRecentDetach(fingerprint: d.fingerprint)
+            }
+            return LinkMessage("ok")
+        case "mirror.detach.check":
+            let alreadyDetached = fleet.device(fingerprint: d.fingerprint) == nil
+            var checkArgs: [String: JSON] = ["alreadyDetached": .bool(alreadyDetached), "fleet": try JSON.from(fleet.fleet)]
+            // Lost-reply recovery: return the server-issued token only to the same pinned TLS identity,
+            // and only while that detach record is still active (not committed, rejoined, or expired).
+            if alreadyDetached, let rec = recentDetachedDevice(fingerprint: d.fingerprint) {
+                checkArgs["rollbackToken"] = .string(rec.rollbackToken)
+            }
+            return LinkMessage("ok", .object(checkArgs))
+        case "mirror.detach":
+            guard isPrimary else { throw NuzevaError("Remote detach must be coordinated by the Primary.") }
+            // A linked client must not ask the Primary to detach any Mac, including itself.
+            // Only a detach started on the Primary creates a rollback record.
+            guard d.id == me.id else {
+                throw NuzevaError("Detach other Macs from the Primary.")
+            }
+            guard let targetID = a["targetID"]?.string, !targetID.isEmpty else {
+                throw NuzevaError("Missing target Mac ID for detach.")
+            }
+            if targetID == me.id {
+                throw DetachError.primaryMustDetachLocally(name: info.name)
+            }
+            beginRemoteDetach(targetID)
+            defer { endRemoteDetach(targetID) }
+            let outcome = try await detachMac(targetID)
+            return LinkMessage("ok", .object(["fleet": try JSON.from(fleet.fleet)]), body: try Coding.encoder.encode(outcome))
+        case "mirror.freeze":
+            guard d.id == fleet.fleet.primaryID else {
+                throw NuzevaError("Only the current Primary may freeze this Mac for detach.")
+            }
+            guard let token = a["token"]?.string, !token.isEmpty else {
+                throw NuzevaError("Missing detach freeze token.")
+            }
+            let lease = a["leaseSeconds"]?.double ?? 90
+            acquireRemoteDetachFreeze(owner: d.id, token: token, leaseSeconds: lease)
+            await client.suspendAndDrain()
+            return LinkMessage("ok")
+        case "mirror.freeze.renew":
+            guard d.id == fleet.fleet.primaryID else {
+                throw NuzevaError("Only the current Primary may renew a detach freeze.")
+            }
+            guard let token = a["token"]?.string, !token.isEmpty else {
+                throw NuzevaError("Missing detach freeze token.")
+            }
+            let lease = a["leaseSeconds"]?.double ?? 90
+            try renewRemoteDetachFreeze(owner: d.id, token: token, leaseSeconds: lease)
+            return LinkMessage("ok")
+        case "mirror.unfreeze":
+            guard d.id == fleet.fleet.primaryID else {
+                throw NuzevaError("Only the current Primary may release a remote detach freeze.")
+            }
+            releaseRemoteDetachFreeze(owner: d.id, token: a["token"]?.string)
+            return LinkMessage("ok")
         case "file.get":
             try needStore(at)
             guard let p = a["path"]?.string, VaultRules.safe(p) else { throw NuzevaError("That path is not allowed.") }

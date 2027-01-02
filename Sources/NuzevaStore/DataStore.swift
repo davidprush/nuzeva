@@ -42,7 +42,7 @@ public final class DataStore: @unchecked Sendable {
     private let lock = NSRecursiveLock()
     /// One drive check, and one mirror refresh, at a time.
     private let driveLock = NSLock(), mirrorLock = NSLock()
-    private var value: StoreView, moving = false
+    private var value: StoreView, moving = false, detachFrozen = false
 
     public var view: StoreView { lock.withLock { value } }
     public var vault: Vault { view.vault }
@@ -90,6 +90,12 @@ public final class DataStore: @unchecked Sendable {
             desk = DeskStore(folder: mirror.appendingPathComponent("desk"), device: device)
             desk.writable = false
         }
+        // Restore detach freeze across restarts whenever an interrupted detach journal is still pending.
+        if Self.pendingDetachJournal(paths) != nil {
+            detachFrozen = true
+            value.vault.writable = false
+            desk.writable = false
+        }
     }
 
     private static func locate(_ c: LocalConfig, known: StoreMarker?) -> (URL?, URL?, String) {
@@ -123,7 +129,7 @@ public final class DataStore: @unchecked Sendable {
                 }
                 let done = lock.withLock { () -> Bool in
                     guard value.vault === seen.vault, value.config == seen.config else { return false }
-                    value = next; desk.switchFolder(folder, writable: next.isReady)
+                    next.vault.writable = !detachFrozen; value = next; desk.switchFolder(folder, writable: detachFrozen ? false : next.isReady)
                     return true
                 }
                 if done { return true }
@@ -132,15 +138,41 @@ public final class DataStore: @unchecked Sendable {
     }
 
     public func save(_ text: String, to rel: String, expected: String?, from who: String? = nil) throws -> SaveOutcome {
-        let v = view; try v.requireWritable()
+        try requireWritable()
+        let v = view
         return try v.vault.save(Data(text.utf8), to: rel, expected: expected, from: who)
     }
-    public func requireWritable() throws { try view.requireWritable() }
+
+    /// Executes body under the store lock only when the store is ready and not detach-frozen,
+    /// making the freeze check and the file write atomic with respect to setDetachFrozen.
+    @discardableResult
+    public func performIfWritable<T>(_ body: (URL) throws -> T) rethrows -> T? {
+        try lock.withLock {
+            guard value.isReady, !detachFrozen else { return nil }
+            return try body(value.dataURL)
+        }
+    }
+
+    public func requireWritable() throws {
+        if lock.withLock({ detachFrozen }) {
+            throw NuzevaError("Detach is in progress. Writes are paused until verification finishes.")
+        }
+        try view.requireWritable()
+    }
+    /// Freezes or unfreezes local vault and SecondBrain desk writes during detach verification and finalization.
+    public func setDetachFrozen(_ frozen: Bool) {
+        lock.withLock {
+            detachFrozen = frozen
+            value.vault.writable = !frozen
+            desk.writable = frozen ? false : value.isReady
+        }
+    }
+    public var isDetachFrozen: Bool { lock.withLock { detachFrozen } }
 
     /// Copies notes and desk data to the internal disk so they can still be read when the drive is away.
     public func refreshMirror(_ files: [String: FileStamp]) {
         let v = view
-        guard mirrors, v.isReady, mirrorLock.try() else { return }
+        guard mirrors, v.isReady, !isDetachFrozen, mirrorLock.try() else { return }
         defer { mirrorLock.unlock() }
         let fm = FileManager.default, root = paths.file("mirror/vault"), manifest = paths.file("mirror/files.json")
         var have = SafeFile.load([String: String].self, from: manifest) ?? [:]
